@@ -1,0 +1,658 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../services/capy_session.dart';
+import 'capy_colors.dart';
+import 'capy_mascot.dart';
+import 'settings_sheet.dart';
+
+class HomeScreen extends StatefulWidget {
+  final CapySession session;
+  const HomeScreen({super.key, required this.session});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  CapySession get s => widget.session;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    for (final f in CapyFace.values) {
+      precacheImage(AssetImage(f.asset), context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: CapyColors.background,
+      body: SafeArea(
+        child: ListenableBuilder(
+          listenable: s,
+          builder: (context, _) => LayoutBuilder(builder: (context, box) {
+            final landscape = box.maxWidth > box.maxHeight * 1.1;
+            return landscape ? _landscape(box) : _portrait(box);
+          }),
+        ),
+      ),
+    );
+  }
+
+  // ---------------- Bố cục ----------------
+
+  Widget _portrait(BoxConstraints box) {
+    final pad = box.maxWidth * 0.06;
+    final mascot = math.min(box.maxWidth * 0.82, box.maxHeight * 0.42);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(pad, 12, pad, 20),
+      child: Column(
+        children: [
+          _header(),
+          const SizedBox(height: 12),
+          _topBlock(),
+          Expanded(
+            child: Center(
+              child: CapyMascot(face: s.face, state: s.state, size: mascot),
+            ),
+          ),
+          _bottomBlock(),
+        ],
+      ),
+    );
+  }
+
+  Widget _landscape(BoxConstraints box) {
+    final mascot = math.min(box.maxHeight * 0.86, box.maxWidth * 0.46);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 12, 28, 20),
+      child: Column(
+        children: [
+          _header(),
+          Expanded(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Center(
+                    child:
+                        CapyMascot(face: s.face, state: s.state, size: mascot),
+                  ),
+                ),
+                const SizedBox(width: 24),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _topBlock(),
+                      const SizedBox(height: 28),
+                      _bottomBlock(),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------- Thanh trên cùng ----------------
+
+  Widget _header() {
+    final online = s.state != CapyState.offline &&
+        s.state != CapyState.starting &&
+        s.state != CapyState.noMic;
+    return Row(
+      children: [
+        // Giữ 3 giây vào tên trung tâm để mở Cài đặt (dành cho nhân viên).
+        _HoldToOpen(
+          onOpen: () => showSettingsSheet(context, s),
+          child: const Text(
+            'Anh Ngữ Hướng Dương',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: CapyColors.inkSoft,
+            ),
+          ),
+        ),
+        const Spacer(),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            online ? 'Trực tuyến' : 'Ngoại tuyến',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: online ? CapyColors.green : CapyColors.red,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ---------------- Phần chữ phía trên ----------------
+
+  Widget _topBlock() {
+    switch (s.state) {
+      case CapyState.starting:
+        return _card(title: 'Capy đang thức dậy…', sub: 'Chờ một chút nhé');
+      case CapyState.activation:
+        return _activationCard();
+      case CapyState.noMic:
+        return _card(
+          title: 'Capy cần micro',
+          sub: 'Hãy cho phép app dùng micro trong Cài đặt của máy, rồi bấm nút bên dưới.',
+        );
+      case CapyState.offline:
+        return Column(children: [
+          _pill('Mất kết nối', CapyColors.red),
+          const SizedBox(height: 10),
+          _card(
+            title: 'Capy đang tìm mạng…',
+            sub: 'Kiểm tra Wi-Fi của máy. Capy sẽ tự thử lại.',
+          ),
+        ]);
+      case CapyState.idle:
+        return _card(
+          title: 'Hi! Mình là Capy',
+          sub: 'Bấm nút xanh rồi nói chuyện với Capy nhé!',
+        );
+      case CapyState.connecting:
+        return Column(children: [
+          _pill('Capy đang chuẩn bị…', CapyColors.green),
+        ]);
+      case CapyState.listening:
+        return Column(children: [
+          _pill('Capy đang nghe bạn nói…', CapyColors.green),
+          const SizedBox(height: 10),
+          _childBubble(s.childText.isEmpty ? 'Bạn nói đi, Capy nghe nè!' : s.childText,
+              placeholder: s.childText.isEmpty),
+        ]);
+      case CapyState.thinking:
+        return Column(children: [
+          _pill('Capy đang nghĩ…', CapyColors.purple),
+          const SizedBox(height: 10),
+          _childBubble(s.childText),
+        ]);
+      case CapyState.speaking:
+        return Column(children: [
+          _pill('Capy đang nói', CapyColors.orange),
+          const SizedBox(height: 10),
+          _capyBubble(s.capyText.isEmpty ? '…' : s.capyText),
+        ]);
+      case CapyState.oops:
+        return Column(children: [
+          _pill('Capy chưa nghe rõ', CapyColors.red),
+          const SizedBox(height: 10),
+          _card(
+            title: 'Oops! Say it again?',
+            sub: 'Capy chưa nghe rõ. Bạn nói to hơn một chút nhé!',
+          ),
+        ]);
+    }
+  }
+
+  Widget _activationCard() {
+    final code = s.activationCode ?? '------';
+    return _card(
+      titleWidget: Column(children: [
+        const Text(
+          'Kích hoạt Capy',
+          style: TextStyle(
+              fontSize: 24, fontWeight: FontWeight.w800, color: CapyColors.ink),
+        ),
+        const SizedBox(height: 6),
+        FittedBox(
+          child: Text(
+            code.split('').join(' '),
+            style: const TextStyle(
+              fontSize: 52,
+              fontWeight: FontWeight.w800,
+              color: CapyColors.green,
+              letterSpacing: 2,
+            ),
+          ),
+        ),
+      ]),
+      sub: 'Vào xiaozhi.me → Console → Thêm thiết bị, nhập mã trên. '
+          'Capy sẽ tự bắt đầu khi kích hoạt xong.',
+    );
+  }
+
+  // ---------------- Phần nút phía dưới ----------------
+
+  Widget _bottomBlock() {
+    final st = s.state;
+    final children = <Widget>[];
+
+    if (st == CapyState.listening) {
+      children.add(const _VoiceBars());
+      children.add(const SizedBox(height: 14));
+    } else if (st == CapyState.thinking) {
+      children.add(const _ThinkingDots());
+      children.add(const SizedBox(height: 14));
+    } else if (st == CapyState.speaking && s.stars > 0) {
+      children.add(_starChip());
+      children.add(const SizedBox(height: 14));
+    }
+
+    final btn = _buttonFor(st);
+    if (btn != null) {
+      children.add(_BigButton(
+        label: btn.label,
+        icon: btn.icon,
+        color: btn.color,
+        shadow: btn.shadow,
+        onTap: s.onMainButton,
+      ));
+    }
+
+    if (st == CapyState.idle) {
+      children.add(const SizedBox(height: 16));
+      children.add(_hints());
+    }
+    return Column(mainAxisSize: MainAxisSize.min, children: children);
+  }
+
+  _BtnSpec? _buttonFor(CapyState st) {
+    switch (st) {
+      case CapyState.idle:
+        return const _BtnSpec('Bấm để nói', Icons.mic_rounded,
+            CapyColors.green, CapyColors.greenDark);
+      case CapyState.listening:
+      case CapyState.connecting:
+        return const _BtnSpec('Dừng', Icons.stop_rounded, CapyColors.orange,
+            CapyColors.orangeDark);
+      case CapyState.thinking:
+        return null;
+      case CapyState.speaking:
+        return const _BtnSpec('Nói tiếp', Icons.mic_rounded, CapyColors.green,
+            CapyColors.greenDark);
+      case CapyState.oops:
+        return const _BtnSpec('Nói lại', Icons.mic_rounded, CapyColors.green,
+            CapyColors.greenDark);
+      case CapyState.offline:
+        return const _BtnSpec('Thử lại', Icons.refresh_rounded,
+            CapyColors.green, CapyColors.greenDark);
+      case CapyState.noMic:
+        return const _BtnSpec('Cho phép micro', Icons.mic_rounded,
+            CapyColors.green, CapyColors.greenDark);
+      case CapyState.starting:
+      case CapyState.activation:
+        return null;
+    }
+  }
+
+  Widget _hints() {
+    const items = ["What's your name?", 'Đố vui tiếng Anh', 'Hát một bài nhé'];
+    return Column(children: [
+      const Text('Thử hỏi Capy:',
+          style: TextStyle(fontSize: 14, color: CapyColors.inkSoft)),
+      const SizedBox(height: 6),
+      Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final t in items)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: CapyColors.chipBorder, width: 2),
+              ),
+              child: Text(t,
+                  style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: CapyColors.inkSoft)),
+            ),
+        ],
+      ),
+    ]);
+  }
+
+  Widget _starChip() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: CapyColors.chipBorder, width: 2),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        const Icon(Icons.star_rounded, color: CapyColors.star, size: 28),
+        const SizedBox(width: 6),
+        Text('Bạn có ${s.stars} ngôi sao',
+            style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: CapyColors.inkSoft)),
+      ]),
+    );
+  }
+
+  // ---------------- Thành phần nhỏ ----------------
+
+  Widget _pill(String text, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(text,
+            style: const TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w800)),
+      );
+
+  Widget _card({String? title, Widget? titleWidget, String? sub}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      decoration: BoxDecoration(
+        color: CapyColors.card,
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: const [
+          BoxShadow(color: CapyColors.cardShadow, offset: Offset(0, 6)),
+        ],
+      ),
+      child: Column(children: [
+        if (titleWidget != null) titleWidget,
+        if (title != null)
+          Text(title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontSize: 28,
+                  height: 1.15,
+                  fontWeight: FontWeight.w800,
+                  color: CapyColors.ink)),
+        if (sub != null) ...[
+          const SizedBox(height: 6),
+          Text(sub,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontSize: 17, height: 1.3, color: CapyColors.inkSoft)),
+        ],
+      ]),
+    );
+  }
+
+  Widget _childBubble(String text, {bool placeholder = false}) {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 520),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        decoration: const BoxDecoration(
+          color: CapyColors.greenPale,
+          borderRadius: BorderRadius.only(
+            topLeft: Radius.circular(24),
+            topRight: Radius.circular(24),
+            bottomLeft: Radius.circular(24),
+            bottomRight: Radius.circular(6),
+          ),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Bạn',
+              style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF2E6B45))),
+          Text(text,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: placeholder ? 19 : 24,
+                  height: 1.2,
+                  fontWeight: placeholder ? FontWeight.w500 : FontWeight.w800,
+                  color: const Color(0xFF1F3B2A))),
+        ]),
+      ),
+    );
+  }
+
+  Widget _capyBubble(String text) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(24),
+          topRight: Radius.circular(24),
+          bottomRight: Radius.circular(24),
+          bottomLeft: Radius.circular(6),
+        ),
+        boxShadow: [
+          BoxShadow(color: CapyColors.cardShadow, offset: Offset(0, 6)),
+        ],
+      ),
+      child: Text(text,
+          maxLines: 5,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+              fontSize: 23,
+              height: 1.25,
+              fontWeight: FontWeight.w800,
+              color: CapyColors.ink)),
+    );
+  }
+}
+
+class _BtnSpec {
+  final String label;
+  final IconData icon;
+  final Color color;
+  final Color shadow;
+  const _BtnSpec(this.label, this.icon, this.color, this.shadow);
+}
+
+/// Nút tròn to, dễ bấm cho các bé.
+class _BigButton extends StatefulWidget {
+  final String label;
+  final IconData icon;
+  final Color color;
+  final Color shadow;
+  final VoidCallback onTap;
+
+  const _BigButton({
+    required this.label,
+    required this.icon,
+    required this.color,
+    required this.shadow,
+    required this.onTap,
+  });
+
+  @override
+  State<_BigButton> createState() => _BigButtonState();
+}
+
+class _BigButtonState extends State<_BigButton> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: widget.label,
+      child: GestureDetector(
+        onTapDown: (_) => setState(() => _down = true),
+        onTapCancel: () => setState(() => _down = false),
+        onTapUp: (_) {
+          setState(() => _down = false);
+          widget.onTap();
+        },
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 90),
+            width: 110,
+            height: 110,
+            transform: Matrix4.translationValues(0, _down ? 6 : 0, 0),
+            decoration: BoxDecoration(
+              color: widget.color,
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 6),
+              boxShadow: [
+                BoxShadow(
+                  color: widget.shadow,
+                  offset: Offset(0, _down ? 2 : 8),
+                ),
+              ],
+            ),
+            child: Icon(widget.icon, color: Colors.white, size: 50),
+          ),
+          const SizedBox(height: 8),
+          Text(widget.label,
+              style: TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w800,
+                  color: widget.shadow)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Các thanh sóng âm nhảy khi đang nghe.
+class _VoiceBars extends StatefulWidget {
+  const _VoiceBars();
+  @override
+  State<_VoiceBars> createState() => _VoiceBarsState();
+}
+
+class _VoiceBarsState extends State<_VoiceBars>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 900))
+    ..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 38,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (context, _) => Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: List.generate(7, (i) {
+            final v = (math.sin(_c.value * 2 * math.pi + i * 0.9) + 1) / 2;
+            return Container(
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              width: 8,
+              height: 10 + v * 28,
+              decoration: BoxDecoration(
+                color: i.isEven ? CapyColors.green : const Color(0xFF4DB070),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            );
+          }),
+        ),
+      ),
+    );
+  }
+}
+
+/// Ba chấm tím khi Capy đang nghĩ.
+class _ThinkingDots extends StatefulWidget {
+  const _ThinkingDots();
+  @override
+  State<_ThinkingDots> createState() => _ThinkingDotsState();
+}
+
+class _ThinkingDotsState extends State<_ThinkingDots>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 1200))
+    ..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      AnimatedBuilder(
+        animation: _c,
+        builder: (context, _) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: List.generate(3, (i) {
+            final phase = (_c.value * 3 - i) % 3;
+            final on = phase >= 0 && phase < 1;
+            return Container(
+              margin: const EdgeInsets.symmetric(horizontal: 5),
+              width: 18,
+              height: 18,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: on ? CapyColors.purple : const Color(0xFFDCCDEE),
+              ),
+            );
+          }),
+        ),
+      ),
+      const SizedBox(height: 8),
+      const Text('Chờ Capy một chút nhé',
+          style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: CapyColors.inkSoft)),
+    ]);
+  }
+}
+
+/// Phải giữ ngón tay đủ 3 giây mới mở, để các bé không vô tình mở Cài đặt.
+class _HoldToOpen extends StatefulWidget {
+  final Widget child;
+  final VoidCallback onOpen;
+  const _HoldToOpen({required this.child, required this.onOpen});
+
+  @override
+  State<_HoldToOpen> createState() => _HoldToOpenState();
+}
+
+class _HoldToOpenState extends State<_HoldToOpen> {
+  Timer? _t;
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: (_) {
+        _t?.cancel();
+        _t = Timer(const Duration(seconds: 3), widget.onOpen);
+      },
+      onPointerUp: (_) => _t?.cancel(),
+      onPointerCancel: (_) => _t?.cancel(),
+      child: widget.child,
+    );
+  }
+}

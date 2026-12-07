@@ -1,0 +1,479 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:web_socket_channel/io.dart';
+
+import '../config.dart';
+import 'audio_engine.dart';
+import 'device_identity.dart';
+import 'ota_client.dart';
+
+/// Các màn hình (trạng thái) của Capy.
+enum CapyState {
+  starting, // đang khởi động
+  activation, // cần nhập mã kích hoạt trên xiaozhi.me
+  idle, // màn hình chờ
+  connecting, // đang mở kết nối
+  listening, // đang nghe bé nói
+  thinking, // chờ AI trả lời
+  speaking, // Capy đang nói
+  oops, // chưa nghe rõ
+  offline, // mất mạng / lỗi server
+  noMic, // chưa cấp quyền micro
+}
+
+/// 8 biểu cảm trong bộ hình Capy SEG.
+enum CapyFace {
+  chao('chao'),
+  binhThuong('binh_thuong'),
+  ngacNhien('ngac_nhien'),
+  vui('vui'),
+  cuoiLon('cuoi_lon'),
+  suyNghi('suy_nghi'),
+  loLang('lo_lang'),
+  anMung('an_mung');
+
+  final String file;
+  const CapyFace(this.file);
+  String get asset => 'assets/capy/$file.png';
+}
+
+/// Bộ não của app: nói chuyện với server Xiaozhi và quyết định Capy
+/// đang ở trạng thái nào, mang biểu cảm gì.
+class CapySession extends ChangeNotifier {
+  final AudioEngine _audio = AudioEngine();
+  DeviceIdentity? identity;
+  OtaClient? _ota;
+  OtaResult? _otaResult;
+
+  CapyState state = CapyState.starting;
+  CapyFace face = CapyFace.chao;
+  String childText = '';
+  String capyText = '';
+  String? activationCode;
+  String? errorText;
+  int stars = 0;
+
+  IOWebSocketChannel? _ws;
+  StreamSubscription? _wsSub;
+  StreamSubscription<Uint8List>? _micSub;
+  String _sessionId = '';
+  Completer<void>? _helloWait;
+  Timer? _listenTimer;
+  Timer? _oopsTimer;
+  String _emotion = '';
+  bool _disposed = false;
+  bool _closingOnPurpose = false;
+  int _ttsGeneration = 0;
+  int _prepGen = 0;
+
+  // ================= Khởi động & kích hoạt =================
+
+  Future<void> start() async {
+    identity = await DeviceIdentity.load();
+    _ota = OtaClient(identity!);
+    final micOk = await _audio.init();
+    if (!micOk) {
+      _set(CapyState.noMic, CapyFace.loLang);
+      return;
+    }
+    _micSub = _audio.opusFrames.listen((frame) {
+      if (state == CapyState.listening) _ws?.sink.add(frame);
+    });
+    await _prepareServer();
+  }
+
+  /// Dùng sau khi đổi địa chỉ server hoặc đặt lại mã máy trong Cài đặt.
+  Future<void> reconfigure() async {
+    await endConversation();
+    identity = await DeviceIdentity.load();
+    _ota = OtaClient(identity!);
+    _otaResult = null;
+    _set(CapyState.starting, CapyFace.chao);
+    await _prepareServer();
+  }
+
+  Future<void> retryMic() async {
+    final ok = await _audio.init();
+    if (ok) {
+      _micSub ??= _audio.opusFrames.listen((frame) {
+        if (state == CapyState.listening) _ws?.sink.add(frame);
+      });
+      await _prepareServer();
+    }
+  }
+
+  /// Hỏi server OTA cho tới khi có địa chỉ WebSocket và máy đã kích hoạt.
+  Future<void> _prepareServer() async {
+    final gen = ++_prepGen;
+    while (!_disposed && gen == _prepGen) {
+      try {
+        _otaResult = await _ota!.fetch();
+        if (gen != _prepGen) return;
+        if (_otaResult!.needsActivation) {
+          await _waitForActivation(_otaResult!.activationCode!, gen);
+          continue; // hỏi lại OTA để lấy địa chỉ mới
+        }
+        if (_otaResult!.websocketUrl == null) {
+          throw Exception('Server không trả về địa chỉ WebSocket');
+        }
+        activationCode = null;
+        errorText = null;
+        _set(CapyState.idle, CapyFace.chao);
+        return;
+      } catch (e) {
+        if (gen != _prepGen) return;
+        errorText = 'Không kết nối được server: $e';
+        _set(CapyState.offline, CapyFace.loLang);
+        await Future.delayed(const Duration(seconds: 8));
+      }
+    }
+  }
+
+  Future<void> _waitForActivation(String code, int gen) async {
+    activationCode = code;
+    _set(CapyState.activation, CapyFace.ngacNhien);
+    var tries = 0;
+    while (!_disposed && gen == _prepGen) {
+      await Future.delayed(const Duration(seconds: 3));
+      tries++;
+      try {
+        if (await _ota!.checkActivated()) return;
+        // Thỉnh thoảng hỏi lại OTA: có server không dùng bước /activate.
+        if (tries % 10 == 0) {
+          final r = await _ota!.fetch();
+          if (!r.needsActivation) return;
+          if (r.activationCode != activationCode) {
+            activationCode = r.activationCode;
+            notifyListeners();
+          }
+        }
+      } catch (_) {
+        // mạng chập chờn: thử tiếp
+      }
+    }
+  }
+
+  // ================= Nút bấm chính =================
+
+  /// Bé bấm nút to giữa màn hình.
+  Future<void> onMainButton() async {
+    switch (state) {
+      case CapyState.idle:
+      case CapyState.oops:
+        await _beginConversation();
+        break;
+      case CapyState.offline:
+        if (_otaResult?.websocketUrl == null) {
+          await _prepareServer();
+        } else {
+          await _beginConversation();
+        }
+        break;
+      case CapyState.listening:
+      case CapyState.thinking:
+      case CapyState.connecting:
+        await endConversation();
+        break;
+      case CapyState.speaking:
+        await _interruptAndListen();
+        break;
+      case CapyState.noMic:
+        await retryMic();
+        break;
+      case CapyState.starting:
+      case CapyState.activation:
+        break;
+    }
+  }
+
+  // ================= Cuộc trò chuyện =================
+
+  Future<void> _beginConversation() async {
+    _oopsTimer?.cancel();
+    if (_ws == null) {
+      _set(CapyState.connecting, CapyFace.binhThuong);
+      final ok = await _connect();
+      if (!ok) {
+        errorText = 'Capy mất kết nối mạng';
+        _set(CapyState.offline, CapyFace.loLang);
+        // Hỏi lại OTA (có thể token đã hết hạn); xong sẽ tự về màn hình chờ.
+        _otaResult = null;
+        unawaited(_prepareServer());
+        return;
+      }
+    }
+    await _startListening();
+  }
+
+  Future<bool> _connect() async {
+    final r = _otaResult;
+    if (r?.websocketUrl == null) return false;
+    try {
+      _closingOnPurpose = false;
+      final ws = IOWebSocketChannel.connect(
+        Uri.parse(r!.websocketUrl!),
+        headers: {
+          'Authorization':
+              'Bearer ${r.websocketToken.isEmpty ? 'test-token' : r.websocketToken}',
+          'Protocol-Version': '1',
+          'Device-Id': identity!.deviceId,
+          'Client-Id': identity!.clientId,
+        },
+        connectTimeout: const Duration(seconds: 10),
+      );
+      await ws.ready;
+      _ws = ws;
+      _helloWait = Completer<void>();
+      _wsSub = ws.stream.listen(_onWsMessage,
+          onDone: _onWsClosed, onError: (_) => _onWsClosed());
+      ws.sink.add(jsonEncode({
+        'type': 'hello',
+        'version': 1,
+        'transport': 'websocket',
+        'audio_params': {
+          'format': 'opus',
+          'sample_rate': AppConfig.sampleRate,
+          'channels': AppConfig.channels,
+          'frame_duration': AppConfig.frameDurationMs,
+        },
+      }));
+      await _helloWait!.future.timeout(const Duration(seconds: 10));
+      return true;
+    } catch (e) {
+      debugPrint('Kết nối WebSocket lỗi: $e');
+      await _closeWs();
+      return false;
+    }
+  }
+
+  Future<void> _startListening() async {
+    childText = '';
+    capyText = '';
+    _emotion = '';
+    _sendJson({
+      'session_id': _sessionId,
+      'type': 'listen',
+      'state': 'start',
+      'mode': 'auto',
+    });
+    await _audio.startMic();
+    _set(CapyState.listening, CapyFace.binhThuong);
+    _listenTimer?.cancel();
+    _listenTimer = Timer(AppConfig.listenTimeout, _onListenTimeout);
+  }
+
+  Future<void> _onListenTimeout() async {
+    if (state != CapyState.listening) return;
+    await _audio.stopMic();
+    _sendJson({'session_id': _sessionId, 'type': 'listen', 'state': 'stop'});
+    _set(CapyState.oops, CapyFace.loLang);
+    _oopsTimer?.cancel();
+    _oopsTimer = Timer(AppConfig.oopsDuration, () {
+      if (state == CapyState.oops) endConversation();
+    });
+  }
+
+  Future<void> _interruptAndListen() async {
+    _ttsGeneration++;
+    _sendJson({'session_id': _sessionId, 'type': 'abort'});
+    await _audio.stopPlayback();
+    await _startListening();
+  }
+
+  /// Kết thúc, đóng kết nối và quay về màn hình chờ.
+  Future<void> endConversation() async {
+    _listenTimer?.cancel();
+    _oopsTimer?.cancel();
+    _ttsGeneration++;
+    await _audio.stopMic();
+    await _audio.stopPlayback();
+    await _closeWs();
+    stars = 0;
+    childText = '';
+    capyText = '';
+    if (state != CapyState.activation && state != CapyState.noMic) {
+      _set(CapyState.idle, CapyFace.chao);
+    }
+  }
+
+  // ================= Tin nhắn từ server =================
+
+  void _onWsMessage(dynamic msg) {
+    if (msg is List<int>) {
+      if (state == CapyState.speaking || state == CapyState.thinking) {
+        _audio.playOpus(Uint8List.fromList(msg));
+      }
+      return;
+    }
+    if (msg is! String) return;
+    Map<String, dynamic> data;
+    try {
+      data = jsonDecode(msg) as Map<String, dynamic>;
+    } catch (_) {
+      return;
+    }
+    final sid = data['session_id'];
+    if (sid is String && sid.isNotEmpty) _sessionId = sid;
+
+    switch (data['type']) {
+      case 'hello':
+        if (_helloWait != null && !_helloWait!.isCompleted) {
+          _helloWait!.complete();
+        }
+        break;
+      case 'stt':
+        final text = (data['text'] ?? '').toString().trim();
+        if (text.isEmpty) break;
+        _listenTimer?.cancel();
+        childText = text;
+        _audio.stopMic();
+        _set(CapyState.thinking, CapyFace.suyNghi);
+        break;
+      case 'llm':
+        _emotion = (data['emotion'] ?? '').toString();
+        if (state == CapyState.speaking) {
+          face = _faceForSpeech(capyText);
+          notifyListeners();
+        }
+        break;
+      case 'tts':
+        _onTts(data);
+        break;
+    }
+  }
+
+  void _onTts(Map<String, dynamic> data) {
+    switch (data['state']) {
+      case 'start':
+        _listenTimer?.cancel();
+        _audio.stopMic();
+        capyText = '';
+        _set(CapyState.speaking, CapyFace.cuoiLon);
+        break;
+      case 'sentence_start':
+        final text = (data['text'] ?? '').toString().trim();
+        if (text.isEmpty) break;
+        capyText = text;
+        if (_isPraise(text)) {
+          stars++;
+          face = CapyFace.anMung;
+        } else {
+          face = _faceForSpeech(text);
+        }
+        if (state != CapyState.speaking) state = CapyState.speaking;
+        notifyListeners();
+        break;
+      case 'stop':
+        _afterSpeech(_ttsGeneration);
+        break;
+    }
+  }
+
+  /// Capy nói xong thì tự nghe tiếp, như đang trò chuyện thật.
+  Future<void> _afterSpeech(int generation) async {
+    await _audio.waitPlaybackDone();
+    if (generation != _ttsGeneration) return; // bé đã bấm ngắt
+    if (state != CapyState.speaking) return;
+    if (_ws == null) {
+      await endConversation();
+      return;
+    }
+    await _startListening();
+  }
+
+  void _onWsClosed() {
+    final wasTalking = state == CapyState.listening ||
+        state == CapyState.thinking ||
+        state == CapyState.speaking ||
+        state == CapyState.connecting;
+    _ws = null;
+    _wsSub?.cancel();
+    _wsSub = null;
+    if (_helloWait != null && !_helloWait!.isCompleted) {
+      _helloWait!.completeError('closed');
+    }
+    if (_closingOnPurpose || _disposed) return;
+    if (wasTalking) {
+      // Server tự đóng (hết lượt / tạm biệt): về màn hình chờ.
+      endConversation();
+    }
+  }
+
+  // ================= Biểu cảm =================
+
+  static const _praiseWords = [
+    'great job', 'good job', 'well done', 'excellent', 'perfect', 'amazing',
+    'awesome', 'fantastic', 'that\'s right', 'very good',
+    'giỏi quá', 'giỏi lắm', 'tuyệt vời', 'chính xác', 'đúng rồi', 'xuất sắc',
+  ];
+
+  bool _isPraise(String text) {
+    final t = text.toLowerCase();
+    return _praiseWords.any(t.contains);
+  }
+
+  CapyFace _faceForSpeech(String text) {
+    switch (_emotion) {
+      case 'sad':
+      case 'crying':
+      case 'embarrassed':
+      case 'angry':
+        return CapyFace.loLang;
+      case 'surprised':
+      case 'shocked':
+      case 'confused':
+      case 'thinking':
+        return CapyFace.ngacNhien;
+      case 'loving':
+      case 'cool':
+      case 'relaxed':
+      case 'confident':
+      case 'kissy':
+        return CapyFace.vui;
+    }
+    if (text.trim().endsWith('?')) return CapyFace.ngacNhien;
+    return CapyFace.cuoiLon;
+  }
+
+  // ================= Tiện ích =================
+
+  void _sendJson(Map<String, dynamic> m) {
+    try {
+      _ws?.sink.add(jsonEncode(m));
+    } catch (_) {}
+  }
+
+  Future<void> _closeWs() async {
+    _closingOnPurpose = true;
+    final ws = _ws;
+    _ws = null;
+    await _wsSub?.cancel();
+    _wsSub = null;
+    if (ws != null) {
+      try {
+        await ws.sink.close();
+      } catch (_) {}
+    }
+  }
+
+  void _set(CapyState s, CapyFace f) {
+    if (_disposed) return;
+    state = s;
+    face = f;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _listenTimer?.cancel();
+    _oopsTimer?.cancel();
+    _micSub?.cancel();
+    _closeWs();
+    _audio.dispose();
+    super.dispose();
+  }
+}

@@ -1,0 +1,185 @@
+import 'dart:async';
+import 'dart:io' show Platform;
+import 'dart:typed_data';
+
+import 'package:audio_session/audio_session.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_pcm_player/flutter_pcm_player.dart';
+import 'package:opus_dart/opus_dart.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:record/record.dart';
+
+import '../config.dart';
+
+/// Thu âm từ micro (mã hoá Opus) và phát giọng Capy (giải mã Opus).
+///
+/// Chạy kiểu "bán song công": khi Capy nói thì tắt micro, khi bé nói thì
+/// Capy im. Cách này tránh được việc micro thu lại tiếng loa ở quầy lễ tân.
+class AudioEngine {
+  final AudioRecorder _recorder = AudioRecorder();
+  StreamSubscription<Uint8List>? _micSub;
+  final _opusOut = StreamController<Uint8List>.broadcast();
+
+  late final SimpleOpusEncoder _encoder = SimpleOpusEncoder(
+    sampleRate: AppConfig.sampleRate,
+    channels: AppConfig.channels,
+    application: Application.voip,
+  );
+  // Máy phát PCM chạy ở 16 kHz; Opus tự đổi tần số khi giải mã.
+  late final SimpleOpusDecoder _decoder = SimpleOpusDecoder(
+    sampleRate: AppConfig.sampleRate,
+    channels: AppConfig.channels,
+  );
+
+  FlutterPcmPlayer? _player;
+  final BytesBuilder _pending = BytesBuilder(copy: false);
+
+  bool _recording = false;
+  bool get isRecording => _recording;
+
+  // Ước lượng thời điểm loa phát xong câu cuối.
+  DateTime _playbackEndsAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Các gói Opus 60 ms sẵn sàng gửi lên server.
+  Stream<Uint8List> get opusFrames => _opusOut.stream;
+
+  Future<bool> init() async {
+    final mic = await Permission.microphone.request();
+    if (!mic.isGranted) return false;
+
+    final session = await AudioSession.instance;
+    await session.configure(AudioSessionConfiguration(
+      avAudioSessionCategory: AVAudioSessionCategory.playAndRecord,
+      avAudioSessionCategoryOptions:
+          AVAudioSessionCategoryOptions.defaultToSpeaker |
+              AVAudioSessionCategoryOptions.allowBluetooth,
+      avAudioSessionMode: AVAudioSessionMode.voiceChat,
+      androidAudioAttributes: const AndroidAudioAttributes(
+        contentType: AndroidAudioContentType.speech,
+        usage: AndroidAudioUsage.voiceCommunication,
+      ),
+      androidAudioFocusGainType: AndroidAudioFocusGainType.gain,
+      androidWillPauseWhenDucked: false,
+    ));
+    if (Platform.isIOS) {
+      await session.setActive(true);
+    }
+    return true;
+  }
+
+  // ---------------- Micro ----------------
+
+  Future<void> startMic() async {
+    if (_recording) return;
+    _pending.clear();
+    final stream = await _recorder.startStream(const RecordConfig(
+      encoder: AudioEncoder.pcm16bits,
+      sampleRate: AppConfig.sampleRate,
+      numChannels: AppConfig.channels,
+      echoCancel: true,
+      noiseSuppress: true,
+      autoGain: true,
+      androidConfig: AndroidRecordConfig(
+        audioSource: AndroidAudioSource.voiceCommunication,
+      ),
+      iosConfig: IosRecordConfig(manageAudioSession: false),
+    ));
+    _recording = true;
+    _micSub = stream.listen(_onPcm, onError: (e) {
+      debugPrint('Mic lỗi: $e');
+    });
+  }
+
+  void _onPcm(Uint8List chunk) {
+    _pending.add(chunk);
+    final frameBytes = AppConfig.samplesPerFrame * 2;
+    if (_pending.length < frameBytes) return;
+
+    final all = _pending.takeBytes();
+    var offset = 0;
+    while (all.length - offset >= frameBytes) {
+      final frame = ByteData.sublistView(all, offset, offset + frameBytes);
+      final pcm = Int16List(AppConfig.samplesPerFrame);
+      for (var i = 0; i < pcm.length; i++) {
+        pcm[i] = frame.getInt16(i * 2, Endian.little);
+      }
+      try {
+        _opusOut.add(_encoder.encode(input: pcm));
+      } catch (e) {
+        debugPrint('Opus encode lỗi: $e');
+      }
+      offset += frameBytes;
+    }
+    if (offset < all.length) {
+      _pending.add(Uint8List.sublistView(all, offset));
+    }
+  }
+
+  Future<void> stopMic() async {
+    if (!_recording) return;
+    _recording = false;
+    await _micSub?.cancel();
+    _micSub = null;
+    try {
+      await _recorder.stop();
+    } catch (_) {}
+    _pending.clear();
+  }
+
+  // ---------------- Loa ----------------
+
+  Future<void> _ensurePlayer() async {
+    if (_player != null) return;
+    final p = FlutterPcmPlayer();
+    await p.initialize();
+    await p.play();
+    _player = p;
+  }
+
+  Future<void> playOpus(Uint8List opus) async {
+    try {
+      await _ensurePlayer();
+      final pcm = _decoder.decode(input: opus);
+      final bytes = Uint8List(pcm.length * 2);
+      final bd = ByteData.view(bytes.buffer);
+      for (var i = 0; i < pcm.length; i++) {
+        bd.setInt16(i * 2, pcm[i], Endian.little);
+      }
+      await _player!.feed(bytes);
+
+      final now = DateTime.now();
+      final start = _playbackEndsAt.isAfter(now) ? _playbackEndsAt : now;
+      _playbackEndsAt = start.add(Duration(
+          microseconds: pcm.length * 1000000 ~/ AppConfig.sampleRate));
+    } catch (e) {
+      debugPrint('Phát âm thanh lỗi: $e');
+      await stopPlayback();
+    }
+  }
+
+  /// Chờ loa phát hết phần âm thanh còn trong bộ đệm.
+  Future<void> waitPlaybackDone() async {
+    final left = _playbackEndsAt.difference(DateTime.now());
+    if (left > Duration.zero) {
+      await Future.delayed(left + const Duration(milliseconds: 250));
+    }
+  }
+
+  Future<void> stopPlayback() async {
+    final p = _player;
+    _player = null;
+    _playbackEndsAt = DateTime.fromMillisecondsSinceEpoch(0);
+    if (p != null) {
+      try {
+        await p.stop();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> dispose() async {
+    await stopMic();
+    await stopPlayback();
+    await _opusOut.close();
+    _recorder.dispose();
+  }
+}
