@@ -2,18 +2,21 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../models/character.dart';
 import '../services/capy_session.dart';
 import 'capy_colors.dart';
 
 /// Capy với chuyển động nhẹ: nhún nhảy khi chờ, lắc lư khi nói,
 /// vòng xanh "thở" khi đang nghe.
 class CapyMascot extends StatefulWidget {
+  final Character character;
   final CapyFace face;
   final CapyState state;
   final double size;
 
   const CapyMascot({
     super.key,
+    required this.character,
     required this.face,
     required this.state,
     required this.size,
@@ -108,8 +111,8 @@ class _CapyMascotState extends State<CapyMascot>
             ),
           ),
           child: Image.asset(
-            widget.face.asset,
-            key: ValueKey(widget.face),
+            widget.character.assetFor(widget.face),
+            key: ValueKey(widget.character.assetFor(widget.face)),
             height: size * 0.86,
             fit: BoxFit.contain,
             gaplessPlayback: true,

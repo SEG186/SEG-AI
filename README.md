@@ -1,4 +1,4 @@
-# Capy SEG – Trợ lý AI lễ tân
+# SEG AI – Trợ lý AI lễ tân (nhân vật Capy)
 
 App Android/iOS cho quầy lễ tân **Anh Ngữ Hướng Dương**: các bé bấm nút và nói chuyện tiếng Anh với **Capy**. Phần "não" chạy trên **Xiaozhi AI** (xiaozhi.me).
 
@@ -16,6 +16,22 @@ App Android/iOS cho quầy lễ tân **Anh Ngữ Hướng Dương**: các bé b�
 Capy nói xong thì tự nghe tiếp. Nếu bé im 12 giây, Capy hiện "Chưa nghe rõ"; không ai bấm thì 5 giây sau quay về màn hình chờ.
 
 ---
+
+
+## Nhân vật & Nhiệm vụ
+
+Ở màn hình chờ có 2 nút dưới nút xanh:
+
+- **Nhân vật**: đổi hình và tên nhân vật (Capy, và các nhân vật thêm sau). Chỉ đổi giao diện, không đổi AI.
+- **Nhiệm vụ**: đổi vai trò của AI: *Bạn nhỏ trò chuyện*, *Giáo viên tiếng Anh*, *Tư vấn khoá học*, *Luyện nói KET/PET/IELTS*.
+
+**Cài đặt mỗi nhiệm vụ một lần trên xiaozhi.me:**
+
+1. Trong Console, tạo một agent cho mỗi nhiệm vụ, ví dụ "SEG - Giáo viên tiếng Anh". Trong *Configure Role*, dán prompt gợi ý: giữ 3 giây vào chữ "Anh Ngữ Hướng Dương" rồi bấm **Copy prompt**. Chọn ngôn ngữ và giọng đọc phù hợp, bấm Save.
+2. Trên tablet, chọn nhiệm vụ đó. App hiện **mã 6 số mới** (mỗi nhiệm vụ có mã máy riêng).
+3. Trong agent vừa tạo, bấm **Thêm thiết bị** rồi nhập mã. Từ đó trở đi, chọn nhiệm vụ nào thì AI nói theo agent đó.
+
+**Thêm nhân vật mới:** gửi bộ PNG (tên file theo bảng biểu cảm) cho Claude. Hoặc tự làm: bỏ ảnh vào `assets/characters/<tên>/`, thêm dòng vào `pubspec.yaml` và `lib/models/character.dart`.
 
 ## 1. Đưa code lên GitHub (làm một lần)
 

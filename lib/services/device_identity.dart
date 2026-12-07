@@ -5,36 +5,41 @@ import 'package:uuid/uuid.dart';
 
 import '../config.dart';
 
-/// Mã định danh của máy (tablet/điện thoại) với server Xiaozhi.
+/// Mã định danh của máy với server Xiaozhi, RIÊNG cho từng nhiệm vụ.
 ///
-/// Server coi mỗi máy là một "thiết bị" như con robot ESP32, nhận diện bằng
-/// một địa chỉ dạng MAC (Device-Id) và một UUID (Client-Id). Cả hai được tạo
-/// ngẫu nhiên một lần rồi lưu lại, nên cài lại app sẽ phải kích hoạt lại.
+/// Server coi mỗi mã như một "thiết bị" gắn với một agent. Mỗi nhiệm vụ
+/// có mã riêng, nhờ vậy mỗi nhiệm vụ gắn được với một agent (prompt) khác.
+/// Nhiệm vụ đầu tiên ('chat') dùng lại mã cũ để không phải kích hoạt lại.
 class DeviceIdentity {
-  static const _kDeviceId = 'device_id_mac';
-  static const _kClientId = 'client_id';
   static const _kOtaUrl = 'ota_url';
+  static const _defaultMission = 'chat';
 
+  final String missionId;
   final String deviceId;
   final String clientId;
   final String otaUrl;
 
-  DeviceIdentity._(this.deviceId, this.clientId, this.otaUrl);
+  DeviceIdentity._(this.missionId, this.deviceId, this.clientId, this.otaUrl);
 
-  static Future<DeviceIdentity> load() async {
+  static String _deviceKey(String m) =>
+      m == _defaultMission ? 'device_id_mac' : 'device_id_mac_$m';
+  static String _clientKey(String m) =>
+      m == _defaultMission ? 'client_id' : 'client_id_$m';
+
+  static Future<DeviceIdentity> load(String missionId) async {
     final prefs = await SharedPreferences.getInstance();
-    var deviceId = prefs.getString(_kDeviceId);
+    var deviceId = prefs.getString(_deviceKey(missionId));
     if (deviceId == null || deviceId.isEmpty) {
       deviceId = _randomMac();
-      await prefs.setString(_kDeviceId, deviceId);
+      await prefs.setString(_deviceKey(missionId), deviceId);
     }
-    var clientId = prefs.getString(_kClientId);
+    var clientId = prefs.getString(_clientKey(missionId));
     if (clientId == null || clientId.isEmpty) {
       clientId = const Uuid().v4();
-      await prefs.setString(_kClientId, clientId);
+      await prefs.setString(_clientKey(missionId), clientId);
     }
     final otaUrl = prefs.getString(_kOtaUrl) ?? AppConfig.defaultOtaUrl;
-    return DeviceIdentity._(deviceId, clientId, otaUrl);
+    return DeviceIdentity._(missionId, deviceId, clientId, otaUrl);
   }
 
   static Future<void> saveOtaUrl(String url) async {
@@ -42,18 +47,34 @@ class DeviceIdentity {
     await prefs.setString(_kOtaUrl, url.trim());
   }
 
-  /// Xoá mã máy: lần mở sau app tạo mã mới và hiện mã kích hoạt mới.
-  static Future<void> reset() async {
+  /// Xoá mã máy của một nhiệm vụ: lần sau hiện mã kích hoạt mới.
+  static Future<void> reset(String missionId) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kDeviceId);
-    await prefs.remove(_kClientId);
+    await prefs.remove(_deviceKey(missionId));
+    await prefs.remove(_clientKey(missionId));
   }
 
   static String _randomMac() {
     final r = Random.secure();
     final bytes = List<int>.generate(6, (_) => r.nextInt(256));
-    // Bit "locally administered", không trùng MAC thật của hãng nào.
-    bytes[0] = (bytes[0] & 0xFC) | 0x02;
+    bytes[0] = (bytes[0] & 0xFC) | 0x02; // "locally administered"
     return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join(':');
   }
+}
+
+/// Lưu lựa chọn nhân vật và nhiệm vụ.
+class AppPrefs {
+  static const _kCharacter = 'character_id';
+  static const _kMission = 'mission_id';
+
+  static Future<(String?, String?)> load() async {
+    final p = await SharedPreferences.getInstance();
+    return (p.getString(_kCharacter), p.getString(_kMission));
+  }
+
+  static Future<void> saveCharacter(String id) async =>
+      (await SharedPreferences.getInstance()).setString(_kCharacter, id);
+
+  static Future<void> saveMission(String id) async =>
+      (await SharedPreferences.getInstance()).setString(_kMission, id);
 }

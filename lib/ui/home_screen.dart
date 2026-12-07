@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../models/character.dart';
+import '../models/mission.dart';
 import '../services/capy_session.dart';
 import 'capy_colors.dart';
 import 'capy_mascot.dart';
@@ -18,12 +20,15 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   CapySession get s => widget.session;
+  String get n => s.character.name;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    for (final f in CapyFace.values) {
-      precacheImage(AssetImage(f.asset), context);
+    for (final c in kCharacters) {
+      for (final f in CapyFace.values) {
+        precacheImage(AssetImage(c.assetFor(f)), context);
+      }
     }
   }
 
@@ -57,7 +62,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _topBlock(),
           Expanded(
             child: Center(
-              child: CapyMascot(face: s.face, state: s.state, size: mascot),
+              child: CapyMascot(character: s.character, face: s.face, state: s.state, size: mascot),
             ),
           ),
           _bottomBlock(),
@@ -79,7 +84,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Expanded(
                   child: Center(
                     child:
-                        CapyMascot(face: s.face, state: s.state, size: mascot),
+                        CapyMascot(character: s.character, face: s.face, state: s.state, size: mascot),
                   ),
                 ),
                 const SizedBox(width: 24),
@@ -146,12 +151,12 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _topBlock() {
     switch (s.state) {
       case CapyState.starting:
-        return _card(title: 'Capy đang thức dậy…', sub: 'Chờ một chút nhé');
+        return _card(title: '$n đang thức dậy…', sub: 'Chờ một chút nhé');
       case CapyState.activation:
         return _activationCard();
       case CapyState.noMic:
         return _card(
-          title: 'Capy cần micro',
+          title: '$n cần micro',
           sub: 'Hãy cho phép app dùng micro trong Cài đặt của máy, rồi bấm nút bên dưới.',
         );
       case CapyState.offline:
@@ -159,45 +164,45 @@ class _HomeScreenState extends State<HomeScreen> {
           _pill('Mất kết nối', CapyColors.red),
           const SizedBox(height: 10),
           _card(
-            title: 'Capy đang tìm mạng…',
-            sub: 'Kiểm tra Wi-Fi của máy. Capy sẽ tự thử lại.',
+            title: '$n đang tìm mạng…',
+            sub: 'Kiểm tra Wi-Fi của máy. $n sẽ tự thử lại.',
           ),
         ]);
       case CapyState.idle:
         return _card(
-          title: 'Hi! Mình là Capy',
-          sub: 'Bấm nút xanh rồi nói chuyện với Capy nhé!',
+          title: 'Hi! Mình là $n',
+          sub: s.mission.idleHint.replaceAll('{name}', n),
         );
       case CapyState.connecting:
         return Column(children: [
-          _pill('Capy đang chuẩn bị…', CapyColors.green),
+          _pill('$n đang chuẩn bị…', CapyColors.green),
         ]);
       case CapyState.listening:
         return Column(children: [
-          _pill('Capy đang nghe bạn nói…', CapyColors.green),
+          _pill('$n đang nghe bạn nói…', CapyColors.green),
           const SizedBox(height: 10),
-          _childBubble(s.childText.isEmpty ? 'Bạn nói đi, Capy nghe nè!' : s.childText,
+          _childBubble(s.childText.isEmpty ? 'Bạn nói đi, $n nghe nè!' : s.childText,
               placeholder: s.childText.isEmpty),
         ]);
       case CapyState.thinking:
         return Column(children: [
-          _pill('Capy đang nghĩ…', CapyColors.purple),
+          _pill('$n đang nghĩ…', CapyColors.purple),
           const SizedBox(height: 10),
           _childBubble(s.childText),
         ]);
       case CapyState.speaking:
         return Column(children: [
-          _pill('Capy đang nói', CapyColors.orange),
+          _pill('$n đang nói', CapyColors.orange),
           const SizedBox(height: 10),
           _capyBubble(s.capyText.isEmpty ? '…' : s.capyText),
         ]);
       case CapyState.oops:
         return Column(children: [
-          _pill('Capy chưa nghe rõ', CapyColors.red),
+          _pill('$n chưa nghe rõ', CapyColors.red),
           const SizedBox(height: 10),
           _card(
             title: 'Oops! Say it again?',
-            sub: 'Capy chưa nghe rõ. Bạn nói to hơn một chút nhé!',
+            sub: '$n chưa nghe rõ. Bạn nói to hơn một chút nhé!',
           ),
         ]);
     }
@@ -207,8 +212,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final code = s.activationCode ?? '------';
     return _card(
       titleWidget: Column(children: [
-        const Text(
-          'Kích hoạt Capy',
+        Text(
+          'Kích hoạt: ${s.mission.name}',
+          textAlign: TextAlign.center,
           style: TextStyle(
               fontSize: 24, fontWeight: FontWeight.w800, color: CapyColors.ink),
         ),
@@ -225,8 +231,8 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ]),
-      sub: 'Vào xiaozhi.me → Console → Thêm thiết bị, nhập mã trên. '
-          'Capy sẽ tự bắt đầu khi kích hoạt xong.',
+      sub: 'Vào xiaozhi.me → Console, chọn agent "${s.mission.agentName}" '
+          '→ Thêm thiết bị, nhập mã trên. Kích hoạt xong app tự bắt đầu.',
     );
   }
 
@@ -240,7 +246,7 @@ class _HomeScreenState extends State<HomeScreen> {
       children.add(const _VoiceBars());
       children.add(const SizedBox(height: 14));
     } else if (st == CapyState.thinking) {
-      children.add(const _ThinkingDots());
+      children.add(_ThinkingDots(name: n));
       children.add(const SizedBox(height: 14));
     } else if (st == CapyState.speaking && s.stars > 0) {
       children.add(_starChip());
@@ -258,9 +264,9 @@ class _HomeScreenState extends State<HomeScreen> {
       ));
     }
 
-    if (st == CapyState.idle) {
+    if (st == CapyState.idle || st == CapyState.activation) {
       children.add(const SizedBox(height: 16));
-      children.add(_hints());
+      children.add(_selectors());
     }
     return Column(mainAxisSize: MainAxisSize.min, children: children);
   }
@@ -294,34 +300,111 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Widget _hints() {
-    const items = ["What's your name?", 'Đố vui tiếng Anh', 'Hát một bài nhé'];
-    return Column(children: [
-      const Text('Thử hỏi Capy:',
-          style: TextStyle(fontSize: 14, color: CapyColors.inkSoft)),
-      const SizedBox(height: 6),
-      Wrap(
-        alignment: WrapAlignment.center,
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (final t in items)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: CapyColors.chipBorder, width: 2),
+  Widget _selectors() {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: _SelectorChip(
+            icon: Icons.face_retouching_natural_rounded,
+            label: 'Nhân vật',
+            value: s.character.name,
+            onTap: () => _pickCharacter(),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Flexible(
+          child: _SelectorChip(
+            icon: s.mission.icon,
+            label: 'Nhiệm vụ',
+            value: s.mission.name,
+            onTap: () => _pickMission(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _pickCharacter() async {
+    final c = await showModalBottomSheet<Character>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Chọn nhân vật',
+              style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  color: CapyColors.ink)),
+          const SizedBox(height: 14),
+          Wrap(spacing: 14, runSpacing: 14, children: [
+            for (final c in kCharacters)
+              _CharacterCard(
+                character: c,
+                selected: c.id == s.character.id,
+                onTap: () => Navigator.pop(ctx, c),
               ),
-              child: Text(t,
-                  style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: CapyColors.inkSoft)),
-            ),
-        ],
+          ]),
+        ]),
       ),
-    ]);
+    );
+    if (c != null) await s.setCharacter(c);
+  }
+
+  Future<void> _pickMission() async {
+    final m = await showModalBottomSheet<Mission>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Chọn nhiệm vụ',
+                style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w800,
+                    color: CapyColors.ink)),
+            const SizedBox(height: 8),
+            for (final m in kMissions)
+              ListTile(
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16)),
+                selected: m.id == s.mission.id,
+                selectedTileColor: CapyColors.greenPale,
+                leading: CircleAvatar(
+                  backgroundColor: m.id == s.mission.id
+                      ? CapyColors.green
+                      : CapyColors.background,
+                  child: Icon(m.icon,
+                      color: m.id == s.mission.id
+                          ? Colors.white
+                          : CapyColors.inkSoft),
+                ),
+                title: Text(m.name,
+                    style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: CapyColors.ink)),
+                subtitle: Text(m.description,
+                    style: const TextStyle(
+                        fontSize: 14, color: CapyColors.inkSoft)),
+                trailing: m.id == s.mission.id
+                    ? const Icon(Icons.check_circle_rounded,
+                        color: CapyColors.green)
+                    : null,
+                onTap: () => Navigator.pop(ctx, m),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (m != null) await s.setMission(m);
   }
 
   Widget _starChip() {
@@ -575,7 +658,8 @@ class _VoiceBarsState extends State<_VoiceBars>
 
 /// Ba chấm tím khi Capy đang nghĩ.
 class _ThinkingDots extends StatefulWidget {
-  const _ThinkingDots();
+  final String name;
+  const _ThinkingDots({required this.name});
   @override
   State<_ThinkingDots> createState() => _ThinkingDotsState();
 }
@@ -615,7 +699,7 @@ class _ThinkingDotsState extends State<_ThinkingDots>
         ),
       ),
       const SizedBox(height: 8),
-      const Text('Chờ Capy một chút nhé',
+      Text('Chờ ${widget.name} một chút nhé',
           style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w700,
@@ -653,6 +737,112 @@ class _HoldToOpenState extends State<_HoldToOpen> {
       onPointerUp: (_) => _t?.cancel(),
       onPointerCancel: (_) => _t?.cancel(),
       child: widget.child,
+    );
+  }
+}
+
+/// Nút chọn nhỏ dưới nút chính: "Nhân vật: Capy", "Nhiệm vụ: ...".
+class _SelectorChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+
+  const _SelectorChip({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: CapyColors.chipBorder, width: 2),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, color: CapyColors.green, size: 24),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(label,
+                      style: const TextStyle(
+                          fontSize: 12,
+                          height: 1.1,
+                          color: CapyColors.inkSoft)),
+                  Text(value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 15,
+                          height: 1.2,
+                          fontWeight: FontWeight.w800,
+                          color: CapyColors.ink)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(Icons.expand_more_rounded,
+                color: CapyColors.inkSoft, size: 20),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Thẻ nhân vật trong màn hình chọn nhân vật.
+class _CharacterCard extends StatelessWidget {
+  final Character character;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _CharacterCard({
+    required this.character,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? CapyColors.greenPale : CapyColors.background,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(
+            color: selected ? CapyColors.green : Colors.transparent,
+            width: 3),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: SizedBox(
+          width: 130,
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(children: [
+              Image.asset(character.thumbnail, height: 110),
+              const SizedBox(height: 6),
+              Text(character.name,
+                  style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: CapyColors.ink)),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 }

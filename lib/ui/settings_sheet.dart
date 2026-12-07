@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../config.dart';
 import '../services/capy_session.dart';
@@ -21,20 +22,54 @@ Future<void> showSettingsSheet(BuildContext context, CapySession s) {
     builder: (ctx) => Padding(
       padding: EdgeInsets.fromLTRB(
           24, 20, 24, 24 + MediaQuery.of(ctx).viewInsets.bottom),
-      child: Column(
+      child: SingleChildScrollView(
+       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Cài đặt Capy',
+          const Text('Cài đặt SEG AI',
               style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.w800,
                   color: CapyColors.ink)),
           const SizedBox(height: 12),
+          _row('Nhiệm vụ', s.mission.name),
+          _row('Agent nên gắn', s.mission.agentName),
           _row('Mã máy (Device-Id)', id?.deviceId ?? '-'),
           _row('Client-Id', id?.clientId ?? '-'),
           _row('Phiên bản', AppConfig.appVersion),
           const SizedBox(height: 12),
+          const Text('Prompt gợi ý cho agent (dán vào Role Introduction):',
+              style: TextStyle(fontSize: 14, color: CapyColors.inkSoft)),
+          const SizedBox(height: 6),
+          Container(
+            constraints: const BoxConstraints(maxHeight: 140),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: CapyColors.background,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: SingleChildScrollView(
+              child: SelectableText(s.missionPrompt,
+                  style: const TextStyle(fontSize: 13, color: CapyColors.ink)),
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: s.missionPrompt));
+                if (ctx.mounted) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(content: Text('Đã copy prompt')),
+                  );
+                }
+              },
+              icon: const Icon(Icons.copy_rounded),
+              label: const Text('Copy prompt'),
+            ),
+          ),
+          const SizedBox(height: 8),
           TextField(
             controller: otaCtrl,
             decoration: const InputDecoration(
@@ -70,8 +105,8 @@ Future<void> showSettingsSheet(BuildContext context, CapySession s) {
                   context: ctx,
                   builder: (d) => AlertDialog(
                     title: const Text('Đặt lại mã máy?'),
-                    content: const Text(
-                        'Capy sẽ hiện mã kích hoạt mới và phải thêm lại trên xiaozhi.me.'),
+                    content: Text(
+                        'Nhiệm vụ "${s.mission.name}" sẽ hiện mã kích hoạt mới và phải thêm lại trên xiaozhi.me.'),
                     actions: [
                       TextButton(
                           onPressed: () => Navigator.pop(d, false),
@@ -83,14 +118,15 @@ Future<void> showSettingsSheet(BuildContext context, CapySession s) {
                   ),
                 );
                 if (ok != true) return;
-                await DeviceIdentity.reset();
+                await DeviceIdentity.reset(s.mission.id);
                 if (ctx.mounted) Navigator.pop(ctx);
                 await s.reconfigure();
               },
-              child: const Text('Đặt lại mã máy'),
+              child: const Text('Đặt lại mã nhiệm vụ này'),
             ),
           ]),
         ],
+      ),
       ),
     ),
   );

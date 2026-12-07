@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/io.dart';
 
 import '../config.dart';
+import '../models/character.dart';
+import '../models/mission.dart';
 import 'audio_engine.dart';
 import 'device_identity.dart';
 import 'ota_client.dart';
@@ -24,22 +26,6 @@ enum CapyState {
   noMic, // chưa cấp quyền micro
 }
 
-/// 8 biểu cảm trong bộ hình Capy SEG.
-enum CapyFace {
-  chao('chao'),
-  binhThuong('binh_thuong'),
-  ngacNhien('ngac_nhien'),
-  vui('vui'),
-  cuoiLon('cuoi_lon'),
-  suyNghi('suy_nghi'),
-  loLang('lo_lang'),
-  anMung('an_mung');
-
-  final String file;
-  const CapyFace(this.file);
-  String get asset => 'assets/capy/$file.png';
-}
-
 /// Bộ não của app: nói chuyện với server Xiaozhi và quyết định Capy
 /// đang ở trạng thái nào, mang biểu cảm gì.
 class CapySession extends ChangeNotifier {
@@ -47,6 +33,9 @@ class CapySession extends ChangeNotifier {
   DeviceIdentity? identity;
   OtaClient? _ota;
   OtaResult? _otaResult;
+
+  Character character = kCharacters.first;
+  Mission mission = kMissions.first;
 
   CapyState state = CapyState.starting;
   CapyFace face = CapyFace.chao;
@@ -72,7 +61,12 @@ class CapySession extends ChangeNotifier {
   // ================= Khởi động & kích hoạt =================
 
   Future<void> start() async {
-    identity = await DeviceIdentity.load();
+    final (charId, missionId) = await AppPrefs.load();
+    character = kCharacters.firstWhere((c) => c.id == charId,
+        orElse: () => kCharacters.first);
+    mission = kMissions.firstWhere((m) => m.id == missionId,
+        orElse: () => kMissions.first);
+    identity = await DeviceIdentity.load(mission.id);
     _ota = OtaClient(identity!);
     final micOk = await _audio.init();
     if (!micOk) {
@@ -88,12 +82,35 @@ class CapySession extends ChangeNotifier {
   /// Dùng sau khi đổi địa chỉ server hoặc đặt lại mã máy trong Cài đặt.
   Future<void> reconfigure() async {
     await endConversation();
-    identity = await DeviceIdentity.load();
+    identity = await DeviceIdentity.load(mission.id);
     _ota = OtaClient(identity!);
     _otaResult = null;
     _set(CapyState.starting, CapyFace.chao);
     await _prepareServer();
   }
+
+  /// Đổi giao diện nhân vật (chỉ đổi hình và tên, không đổi AI).
+  Future<void> setCharacter(Character c) async {
+    character = c;
+    await AppPrefs.saveCharacter(c.id);
+    notifyListeners();
+  }
+
+  /// Đổi nhiệm vụ = chuyển sang mã máy (agent) của nhiệm vụ đó.
+  Future<void> setMission(Mission m) async {
+    if (m.id == mission.id) return;
+    mission = m;
+    await AppPrefs.saveMission(m.id);
+    if (state == CapyState.noMic) {
+      notifyListeners();
+      return;
+    }
+    await reconfigure();
+  }
+
+  /// Prompt gợi ý của nhiệm vụ hiện tại, đã điền tên nhân vật.
+  String get missionPrompt =>
+      mission.suggestedPrompt.replaceAll('{name}', character.name);
 
   Future<void> retryMic() async {
     final ok = await _audio.init();
