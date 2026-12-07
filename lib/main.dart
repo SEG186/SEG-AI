@@ -44,7 +44,7 @@ class _CapyAppState extends State<CapyApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Capy SEG',
+      title: 'SEG AI',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         fontFamily: 'Baloo2',

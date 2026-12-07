@@ -1,4 +1,4 @@
-name: Build Capy SEG
+name: Build SEG AI
 
 on:
   push:
@@ -53,18 +53,18 @@ jobs:
         run: flutter build apk --release
 
       - name: Đổi tên file
-        run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/Capy-SEG.apk
+        run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/SEG-AI.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Capy-SEG-android
-          path: build/app/outputs/flutter-apk/Capy-SEG.apk
+          name: SEG-AI-android
+          path: build/app/outputs/flutter-apk/SEG-AI.apk
 
       - name: Đăng bản phát hành (khi tạo tag v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: build/app/outputs/flutter-apk/Capy-SEG.apk
+          files: build/app/outputs/flutter-apk/SEG-AI.apk
 
   ios:
     name: iOS (chưa ký)
@@ -84,8 +84,8 @@ jobs:
         run: |
           cd build/ios/iphoneos
           mkdir -p Payload && cp -r Runner.app Payload/
-          zip -r Capy-SEG-unsigned.ipa Payload/
+          zip -r SEG-AI-unsigned.ipa Payload/
       - uses: actions/upload-artifact@v4
         with:
-          name: Capy-SEG-ios-unsigned
-          path: build/ios/iphoneos/Capy-SEG-unsigned.ipa
+          name: SEG-AI-ios-unsigned
+          path: build/ios/iphoneos/SEG-AI-unsigned.ipa
