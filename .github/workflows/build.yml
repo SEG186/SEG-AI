@@ -66,6 +66,65 @@ jobs:
         with:
           files: build/app/outputs/flutter-apk/SEG-AI.apk
 
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.2'
+          channel: stable
+          cache: true
+
+      - name: Tạo phần Windows cho project
+        shell: bash
+        run: |
+          flutter config --enable-windows-desktop
+          if [ ! -d windows ]; then
+            flutter create --platforms=windows --org vn.seg --project-name capy_seg .
+          fi
+
+      - name: Đặt tên, icon, phóng to cửa sổ, giữ màn hình sáng
+        shell: bash
+        run: |
+          set -e
+          sed -i 's/set(BINARY_NAME "capy_seg")/set(BINARY_NAME "SEG_AI")/' windows/CMakeLists.txt
+          sed -i 's/L"capy_seg"/L"SEG AI"/' windows/runner/main.cpp
+          sed -i 's/Win32Window::Size size(1280, 720);/Win32Window::Size size(1280, 800);/' windows/runner/main.cpp
+          sed -i 's/window.SetQuitOnClose(true);/window.SetQuitOnClose(true);\n  ::SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);/' windows/runner/main.cpp
+          sed -i 's/ShowWindow(window_handle_, SW_SHOWNORMAL)/ShowWindow(window_handle_, SW_SHOWMAXIMIZED)/' windows/runner/win32_window.cpp
+          sed -i 's/"capy_seg"/"SEG AI"/g; s/"capy_seg.exe"/"SEG_AI.exe"/g' windows/runner/Runner.rc
+          cp assets/windows/app_icon.ico windows/runner/resources/app_icon.ico
+          grep -n "SEG\|SetThreadExecutionState" windows/runner/main.cpp windows/CMakeLists.txt
+          grep -n "SW_SHOWMAXIMIZED" windows/runner/win32_window.cpp
+
+      - name: Lấy thư viện
+        run: flutter pub get
+
+      - name: Build Windows
+        run: flutter build windows --release
+
+      - name: Đóng gói zip
+        shell: pwsh
+        run: |
+          $out = "build/windows/x64/runner/Release"
+          New-Item -ItemType Directory -Force -Path "dist/SEG AI" | Out-Null
+          Copy-Item -Recurse "$out/*" "dist/SEG AI/"
+          Compress-Archive -Path "dist/SEG AI" -DestinationPath "dist/SEG-AI-windows.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SEG-AI-windows
+          path: dist/SEG-AI-windows.zip
+
+      - name: Đăng bản phát hành (khi tạo tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/SEG-AI-windows.zip
+
   ios:
     name: iOS (chưa ký)
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_ios }}

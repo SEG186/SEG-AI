@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pcm_player/flutter_pcm_player.dart';
+import 'package:mp_audio_stream/mp_audio_stream.dart';
 import 'package:opus_dart/opus_dart.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:record/record.dart';
@@ -31,7 +32,7 @@ class AudioEngine {
     channels: AppConfig.channels,
   );
 
-  FlutterPcmPlayer? _player;
+  _PcmOut? _player;
   final BytesBuilder _pending = BytesBuilder(copy: false);
 
   bool _recording = false;
@@ -44,6 +45,9 @@ class AudioEngine {
   Stream<Uint8List> get opusFrames => _opusOut.stream;
 
   Future<bool> init() async {
+    // Windows: không cần xin quyền micro hay cấu hình phiên âm thanh.
+    if (!Platform.isAndroid && !Platform.isIOS) return true;
+
     final mic = await Permission.microphone.request();
     if (!mic.isGranted) return false;
 
@@ -130,9 +134,10 @@ class AudioEngine {
 
   Future<void> _ensurePlayer() async {
     if (_player != null) return;
-    final p = FlutterPcmPlayer();
-    await p.initialize();
-    await p.play();
+    final _PcmOut p = (Platform.isAndroid || Platform.isIOS)
+        ? _MobilePcmOut()
+        : _DesktopPcmOut();
+    await p.start();
     _player = p;
   }
 
@@ -140,12 +145,7 @@ class AudioEngine {
     try {
       await _ensurePlayer();
       final pcm = _decoder.decode(input: opus);
-      final bytes = Uint8List(pcm.length * 2);
-      final bd = ByteData.view(bytes.buffer);
-      for (var i = 0; i < pcm.length; i++) {
-        bd.setInt16(i * 2, pcm[i], Endian.little);
-      }
-      await _player!.feed(bytes);
+      await _player!.feed(pcm);
 
       final now = DateTime.now();
       final start = _playbackEndsAt.isAfter(now) ? _playbackEndsAt : now;
@@ -182,4 +182,67 @@ class AudioEngine {
     await _opusOut.close();
     _recorder.dispose();
   }
+}
+
+/// Đầu ra loa: mỗi nền tảng dùng một thư viện phát PCM khác nhau.
+abstract class _PcmOut {
+  Future<void> start();
+  Future<void> feed(Int16List pcm);
+  Future<void> stop();
+}
+
+/// Android / iOS: flutter_pcm_player (đã chạy ổn trên xiaozhi-android-client).
+class _MobilePcmOut implements _PcmOut {
+  final FlutterPcmPlayer _p = FlutterPcmPlayer();
+
+  @override
+  Future<void> start() async {
+    await _p.initialize();
+    await _p.play();
+  }
+
+  @override
+  Future<void> feed(Int16List pcm) async {
+    final bytes = Uint8List(pcm.length * 2);
+    final bd = ByteData.view(bytes.buffer);
+    for (var i = 0; i < pcm.length; i++) {
+      bd.setInt16(i * 2, pcm[i], Endian.little);
+    }
+    await _p.feed(bytes);
+  }
+
+  @override
+  Future<void> stop() async {
+    await _p.stop();
+  }
+}
+
+/// Windows (và máy tính nói chung): mp_audio_stream, nhận mẫu float -1..1.
+class _DesktopPcmOut implements _PcmOut {
+  final AudioStream _s = getAudioStream();
+
+  @override
+  Future<void> start() async {
+    // Bộ đệm 60 giây: server gửi giọng nhanh hơn tốc độ phát,
+    // bộ đệm đầy thì phần dư bị bỏ nên cần đủ lớn cho một câu trả lời.
+    _s.init(
+      bufferMilliSec: 60000,
+      waitingBufferMilliSec: 120,
+      channels: AppConfig.channels,
+      sampleRate: AppConfig.sampleRate,
+    );
+    _s.resume();
+  }
+
+  @override
+  Future<void> feed(Int16List pcm) async {
+    final f = Float32List(pcm.length);
+    for (var i = 0; i < pcm.length; i++) {
+      f[i] = pcm[i] / 32768.0;
+    }
+    _s.push(f);
+  }
+
+  @override
+  Future<void> stop() async => _s.uninit();
 }

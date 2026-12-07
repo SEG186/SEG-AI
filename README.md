@@ -83,6 +83,14 @@ Mẹo: khi AI nói "Great job", "Well done", "Excellent", "Tuyệt vời"..., ap
 
 Vào **Actions → Build Capy SEG → Run workflow** và tích **Build thêm bản iOS**. Bản này chưa được ký, nên muốn cài phải có máy Mac (Xcode, hoặc công cụ như Sideloadly) và Apple ID. Muốn cài lâu dài thì cần tài khoản Apple Developer (99 USD/năm).
 
+## 8. Chạy trên Windows
+
+1. Vào tab **Actions**, chọn lần build mới nhất, tải **SEG-AI-windows** về.
+2. Giải nén ra thư mục `SEG AI`, bấm đúp `SEG_AI.exe` (không cần cài đặt). Nếu Windows hiện cảnh báo SmartScreen, bấm *More info → Run anyway*.
+3. Cho phép micro nếu Windows hỏi: *Settings → Privacy & security → Microphone*, bật "Let desktop apps access your microphone".
+4. Lần đầu mở, app hiện mã 6 số như trên tablet. Máy Windows có mã máy riêng, nên phải thêm thiết bị trên xiaozhi.me.
+5. Muốn máy chỉ chạy mỗi app này (kiosk), dùng **Assigned Access** của Windows hoặc cho `SEG_AI.exe` chạy cùng Windows (bỏ shortcut vào thư mục `shell:startup`).
+
 ---
 
 ## Cấu trúc code
