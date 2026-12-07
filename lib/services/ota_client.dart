@@ -38,14 +38,14 @@ class OtaClient {
         'Content-Type': 'application/json',
         'User-Agent':
             '${AppConfig.boardType}/${AppConfig.appName}-${AppConfig.appVersion}',
-        'Accept-Language': 'zh-CN',
+        'Accept-Language': 'en-US',
         'Activation-Version': '1',
       };
 
   Future<OtaResult> fetch() async {
     final body = {
       'version': 2,
-      'language': 'zh-CN',
+      'language': 'en-US',
       'mac_address': identity.deviceId,
       'uuid': identity.clientId,
       'application': {
