@@ -45,6 +45,10 @@ class CapySession extends ChangeNotifier {
   String? errorText;
   int stars = 0;
 
+  /// Capy đang ngủ gật ở màn hình chờ.
+  bool sleeping = false;
+  Timer? _sleepTimer;
+
   IOWebSocketChannel? _ws;
   StreamSubscription? _wsSub;
   StreamSubscription<Uint8List>? _micSub;
@@ -92,6 +96,7 @@ class CapySession extends ChangeNotifier {
   /// Đổi giao diện nhân vật (chỉ đổi hình và tên, không đổi AI).
   Future<void> setCharacter(Character c) async {
     character = c;
+    wake();
     await AppPrefs.saveCharacter(c.id);
     notifyListeners();
   }
@@ -368,7 +373,7 @@ class CapySession extends ChangeNotifier {
         _listenTimer?.cancel();
         _audio.stopMic();
         capyText = '';
-        _set(CapyState.speaking, CapyFace.cuoiLon);
+        _set(CapyState.speaking, CapyFace.noiMo);
         break;
       case 'sentence_start':
         final text = (data['text'] ?? '').toString().trim();
@@ -436,9 +441,15 @@ class CapySession extends ChangeNotifier {
     switch (_emotion) {
       case 'sad':
       case 'crying':
+        return CapyFace.buon;
       case 'embarrassed':
       case 'angry':
         return CapyFace.loLang;
+      case 'happy':
+      case 'laughing':
+      case 'funny':
+      case 'silly':
+        return CapyFace.cuoiLon;
       case 'surprised':
       case 'shocked':
       case 'confused':
@@ -451,8 +462,9 @@ class CapySession extends ChangeNotifier {
       case 'kissy':
         return CapyFace.vui;
     }
-    if (text.trim().endsWith('?')) return CapyFace.ngacNhien;
-    return CapyFace.cuoiLon;
+    // Mặc định: nhép miệng theo giọng (nhân vật nào không có cặp hình
+    // nhép miệng thì tự dùng hình "cười lớn").
+    return CapyFace.noiMo;
   }
 
   // ================= Tiện ích =================
@@ -480,14 +492,42 @@ class CapySession extends ChangeNotifier {
     if (_disposed) return;
     state = s;
     face = f;
+    sleeping = false;
+    _sleepTimer?.cancel();
+    if (s == CapyState.idle) _armSleep();
     notifyListeners();
   }
+
+  void _armSleep() {
+    _sleepTimer?.cancel();
+    _sleepTimer = Timer(AppConfig.sleepAfter, () {
+      if (state != CapyState.idle || _disposed) return;
+      sleeping = true;
+      face = CapyFace.ngu;
+      notifyListeners();
+    });
+  }
+
+  /// Có người chạm vào màn hình chờ: Capy thức dậy, đếm lại giờ ngủ.
+  void wake() {
+    if (state != CapyState.idle) return;
+    if (sleeping) {
+      sleeping = false;
+      face = CapyFace.chao;
+      notifyListeners();
+    }
+    _armSleep();
+  }
+
+  /// Capy đang mở miệng (giọng đang phát đủ to) – dùng để nhép miệng.
+  bool get mouthOpen => _audio.currentLevel > AppConfig.mouthOpenLevel;
 
   @override
   void dispose() {
     _disposed = true;
     _listenTimer?.cancel();
     _oopsTimer?.cancel();
+    _sleepTimer?.cancel();
     _micSub?.cancel();
     _closeWs();
     _audio.dispose();

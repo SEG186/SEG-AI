@@ -7,9 +7,10 @@ App Android/iOS cho quầy lễ tân **Anh Ngữ Hướng Dương**: các bé b�
 | Trạng thái | Biểu cảm |
 |---|---|
 | Chờ | Vẫy tay chào |
+| Không ai dùng 2 phút | Ngủ gật (chạm vào Capy hoặc bấm nút để đánh thức) |
 | Đang nghe | Bình thường + vòng xanh |
 | Đang nghĩ | Suy nghĩ |
-| Đang nói | Cười lớn / Vui / Ngạc nhiên (đổi theo cảm xúc AI gửi về) |
+| Đang nói | Nhép miệng theo giọng (noi_khep / noi_mo); đổi sang Cười lớn, Vui, Ngạc nhiên, Buồn theo cảm xúc AI gửi về |
 | Khen bé | Ăn mừng + cộng ngôi sao |
 | Chưa nghe rõ, mất mạng | Lo lắng |
 

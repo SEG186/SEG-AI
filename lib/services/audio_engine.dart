@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:io' show Platform;
 import 'dart:typed_data';
 
@@ -40,6 +41,19 @@ class AudioEngine {
 
   // Ước lượng thời điểm loa phát xong câu cuối.
   DateTime _playbackEndsAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  // Âm lượng từng đoạn đang chờ phát, để nhép miệng đúng lúc.
+  final List<_LevelSeg> _levels = [];
+
+  /// Âm lượng (0..1) của đoạn giọng đang phát ra loa lúc này.
+  double get currentLevel {
+    final now = DateTime.now();
+    while (_levels.isNotEmpty && _levels.first.end.isBefore(now)) {
+      _levels.removeAt(0);
+    }
+    if (_levels.isEmpty || _levels.first.start.isAfter(now)) return 0;
+    return _levels.first.level;
+  }
 
   /// Các gói Opus 60 ms sẵn sàng gửi lên server.
   Stream<Uint8List> get opusFrames => _opusOut.stream;
@@ -151,6 +165,7 @@ class AudioEngine {
       final start = _playbackEndsAt.isAfter(now) ? _playbackEndsAt : now;
       _playbackEndsAt = start.add(Duration(
           microseconds: pcm.length * 1000000 ~/ AppConfig.sampleRate));
+      _levels.add(_LevelSeg(start, _playbackEndsAt, _rms(pcm)));
     } catch (e) {
       debugPrint('Phát âm thanh lỗi: $e');
       await stopPlayback();
@@ -169,6 +184,7 @@ class AudioEngine {
     final p = _player;
     _player = null;
     _playbackEndsAt = DateTime.fromMillisecondsSinceEpoch(0);
+    _levels.clear();
     if (p != null) {
       try {
         await p.stop();
@@ -245,4 +261,21 @@ class _DesktopPcmOut implements _PcmOut {
 
   @override
   Future<void> stop() async => _s.uninit();
+}
+
+class _LevelSeg {
+  final DateTime start;
+  final DateTime end;
+  final double level;
+  _LevelSeg(this.start, this.end, this.level);
+}
+
+double _rms(Int16List pcm) {
+  if (pcm.isEmpty) return 0;
+  var sum = 0.0;
+  for (final v in pcm) {
+    final f = v / 32768.0;
+    sum += f * f;
+  }
+  return math.sqrt(sum / pcm.length);
 }

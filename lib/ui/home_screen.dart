@@ -22,6 +22,20 @@ class _HomeScreenState extends State<HomeScreen> {
   CapySession get s => widget.session;
   String get n => s.character.name;
 
+  Widget _mascot({required CapyState state, required double size}) {
+    return GestureDetector(
+      onTap: s.wake,
+      child: CapyMascot(
+        character: s.character,
+        face: s.face,
+        state: state,
+        size: size,
+        sleeping: s.sleeping,
+        mouthOpen: () => s.mouthOpen,
+      ),
+    );
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -62,7 +76,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _topBlock(),
           Expanded(
             child: Center(
-              child: CapyMascot(character: s.character, face: s.face, state: s.state, size: mascot),
+              child: _mascot(state: s.state, size: mascot),
             ),
           ),
           _bottomBlock(),
@@ -84,7 +98,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Expanded(
                   child: Center(
                     child:
-                        CapyMascot(character: s.character, face: s.face, state: s.state, size: mascot),
+                        _mascot(state: s.state, size: mascot),
                   ),
                 ),
                 const SizedBox(width: 24),
@@ -169,6 +183,12 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ]);
       case CapyState.idle:
+        if (s.sleeping) {
+          return _card(
+            title: '$n đang ngủ… Zzz',
+            sub: 'Bấm nút xanh để đánh thức $n và nói chuyện nhé!',
+          );
+        }
         return _card(
           title: 'Hi! Mình là $n',
           sub: s.mission.idleHint.replaceAll('{name}', n),
@@ -326,6 +346,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _pickCharacter() async {
+    s.wake();
     final c = await showModalBottomSheet<Character>(
       context: context,
       backgroundColor: Colors.white,
@@ -355,6 +376,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _pickMission() async {
+    s.wake();
     final m = await showModalBottomSheet<Mission>(
       context: context,
       isScrollControlled: true,
