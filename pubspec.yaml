@@ -39,6 +39,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/brand/
     - assets/characters/capy3d/
     - assets/characters/sunflower/
 

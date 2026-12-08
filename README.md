@@ -28,7 +28,7 @@ Capy nói xong thì tự nghe tiếp. Nếu bé im 12 giây, Capy hiện "Chưa 
 
 **Cài đặt mỗi nhiệm vụ một lần trên xiaozhi.me:**
 
-1. Trong Console, tạo một agent cho mỗi nhiệm vụ, ví dụ "SEG - Giáo viên tiếng Anh". Trong *Configure Role*, dán prompt gợi ý: giữ 3 giây vào chữ "Anh Ngữ Hướng Dương" rồi bấm **Copy prompt**. Chọn ngôn ngữ và giọng đọc phù hợp, bấm Save.
+1. Trong Console, tạo một agent cho mỗi nhiệm vụ, ví dụ "SEG - Giáo viên tiếng Anh". Trong *Configure Role*, dán prompt gợi ý: giữ 3 giây vào logo trung tâm rồi bấm **Copy prompt**. Chọn ngôn ngữ và giọng đọc phù hợp, bấm Save.
 2. Trên tablet, chọn nhiệm vụ đó. App hiện **mã 6 số mới** (mỗi nhiệm vụ có mã máy riêng).
 3. Trong agent vừa tạo, bấm **Thêm thiết bị** rồi nhập mã. Từ đó trở đi, chọn nhiệm vụ nào thì AI nói theo agent đó.
 
@@ -74,7 +74,7 @@ Mẹo: khi AI nói "Great job", "Well done", "Excellent", "Tuyệt vời"..., ap
 
 ## 6. Cài đặt ẩn (cho nhân viên)
 
-**Giữ ngón tay 3 giây** lên chữ "Anh Ngữ Hướng Dương" ở góc trên để mở. Trong đó có thể:
+**Giữ ngón tay 3 giây** lên logo trung tâm ở góc trên để mở. Trong đó có thể:
 
 - Xem mã máy.
 - Đổi **địa chỉ OTA** nếu sau này tự host `xiaozhi-esp32-server` trên NAS, ví dụ `http://192.168.1.10:8003/xiaozhi/ota/`.
@@ -94,7 +94,7 @@ Vào **Actions → Build Capy SEG → Run workflow** và tích **Build thêm b�
 
 ### Máy tính 2 màn hình (1 màn nhân viên, 1 màn cảm ứng cho học sinh)
 
-- App tự mở **toàn màn hình trên màn hình phụ**. Muốn đổi màn hình: giữ 3 giây vào chữ "Anh Ngữ Hướng Dương", vào mục **Máy tính (Windows)** và chọn màn hình.
+- App tự mở **toàn màn hình trên màn hình phụ**. Muốn đổi màn hình: giữ 3 giây vào logo trung tâm, vào mục **Máy tính (Windows)** và chọn màn hình.
 - **Không giành bàn phím**: học sinh chạm vào app không làm mất chỗ đang gõ của nhân viên ở màn hình kia.
 - Thoát app: Cài đặt ẩn → **Thoát app**.
 - Nếu chạm vào màn cảm ứng mà con trỏ lại nhảy sang màn kia: vào *Control Panel → Tablet PC Settings → Setup…*, chọn *Touch input*, rồi làm theo hướng dẫn (bấm Enter ở màn không cảm ứng, chạm vào màn cảm ứng).

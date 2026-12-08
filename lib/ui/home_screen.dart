@@ -122,15 +122,15 @@ class _HomeScreenState extends State<HomeScreen> {
         s.state != CapyState.noMic;
     return Row(
       children: [
-        // Giữ 3 giây vào tên trung tâm để mở Cài đặt (dành cho nhân viên).
+        // Giữ 3 giây vào logo trung tâm để mở Cài đặt (dành cho nhân viên).
         _HoldToOpen(
           onOpen: () => showSettingsSheet(context, s),
-          child: const Text(
-            'Anh Ngữ Hướng Dương',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: CapyColors.inkSoft,
+          child: Semantics(
+            label: 'Anh Ngữ Hướng Dương',
+            child: Image.asset(
+              'assets/brand/logo.png',
+              height: MediaQuery.of(context).size.shortestSide >= 600 ? 76 : 54,
+              fit: BoxFit.contain,
             ),
           ),
         ),
