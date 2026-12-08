@@ -80,47 +80,54 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _landscape(BoxConstraints box) {
-    final mascot = math.min(box.maxHeight * 0.86, box.maxWidth * 0.46);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 12, 28, 20),
-      child: Column(
-        children: [
-          _header(),
-          Expanded(
-            child: Row(
-              children: [
-                Expanded(
-                  child: Center(
-                    child:
-                        _mascot(state: s.state, size: mascot),
-                  ),
+    final mascot = math.min(box.maxHeight * 0.8, box.maxWidth * 0.44);
+    // Màn hình ngang (PC, tablet nằm ngang): logo to ở góc trên trái,
+    // nằm đè lên nền chứ không chiếm chỗ, để nhân vật vẫn to.
+    final logoH = (box.maxHeight * 0.22).clamp(76.0, 360.0);
+    return Stack(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(28, 12, 28, 20),
+          child: Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: _mascot(state: s.state, size: mascot),
                 ),
-                const SizedBox(width: 24),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      _topBlock(),
-                      const SizedBox(height: 28),
-                      _bottomBlock(),
-                    ],
-                  ),
+              ),
+              const SizedBox(width: 24),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _topBlock(),
+                    const SizedBox(height: 28),
+                    _bottomBlock(),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+        Positioned(
+          top: 12,
+          left: 28,
+          right: 28,
+          child: _header(logoHeight: logoH),
+        ),
+      ],
     );
   }
 
   // ---------------- Thanh trên cùng ----------------
 
-  Widget _header() {
+  Widget _header({double? logoHeight}) {
     final online = s.state != CapyState.offline &&
         s.state != CapyState.starting &&
         s.state != CapyState.noMic;
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Giữ 3 giây vào logo trung tâm để mở Cài đặt (dành cho nhân viên).
         _HoldToOpen(
@@ -129,7 +136,8 @@ class _HomeScreenState extends State<HomeScreen> {
             label: 'Anh Ngữ Hướng Dương',
             child: Image.asset(
               'assets/brand/logo.png',
-              height: MediaQuery.of(context).size.shortestSide >= 600 ? 76 : 54,
+              height: logoHeight ??
+                  (MediaQuery.of(context).size.shortestSide >= 600 ? 76 : 54),
               fit: BoxFit.contain,
             ),
           ),
