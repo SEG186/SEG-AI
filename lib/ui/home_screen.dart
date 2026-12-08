@@ -251,8 +251,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ]),
-      sub: 'Vào xiaozhi.me → Console, chọn agent "${s.mission.agentName}" '
-          '→ Thêm thiết bị, nhập mã trên. Kích hoạt xong app tự bắt đầu.',
+      sub: 'Gởi tin nhắn nội dung: "Kích Hoạt SEG AI $code" để kích hoạt AI',
     );
   }
 
