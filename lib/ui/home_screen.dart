@@ -98,13 +98,15 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(width: 24),
               Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _topBlock(),
-                    const SizedBox(height: 28),
-                    _bottomBlock(),
-                  ],
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 48),
+                  child: Column(
+                    children: [
+                      Expanded(child: _ChatPanel(session: s, fallback: _topBlock())),
+                      const SizedBox(height: 20),
+                      _bottomBlock(),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -866,6 +868,238 @@ class _CharacterCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Khung chat lớn bên phải (màn hình ngang/PC): hiện cả cuộc trò chuyện,
+/// tin mới trượt lên từ dưới, tin cũ mờ dần ở mép trên.
+class _ChatPanel extends StatefulWidget {
+  final CapySession session;
+
+  /// Nội dung hiện khi chưa có lời nào (lời chào, kích hoạt, mất mạng…).
+  final Widget fallback;
+
+  const _ChatPanel({required this.session, required this.fallback});
+
+  @override
+  State<_ChatPanel> createState() => _ChatPanelState();
+}
+
+class _ChatPanelState extends State<_ChatPanel> {
+  final _scroll = ScrollController();
+  int _lastCount = 0;
+  String _lastText = '';
+
+  CapySession get s => widget.session;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _autoScroll() {
+    final h = s.history;
+    final text = h.isEmpty ? '' : h.last.text;
+    if (h.length == _lastCount && text == _lastText) return;
+    _lastCount = h.length;
+    _lastText = text;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      _scroll.animateTo(
+        _scroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  String? _pill() {
+    switch (s.state) {
+      case CapyState.listening:
+        return '${s.character.name} đang nghe bạn nói…';
+      case CapyState.thinking:
+        return '${s.character.name} đang nghĩ…';
+      case CapyState.speaking:
+        return '${s.character.name} đang nói';
+      case CapyState.connecting:
+        return '${s.character.name} đang chuẩn bị…';
+      case CapyState.oops:
+        return '${s.character.name} chưa nghe rõ';
+      default:
+        return null;
+    }
+  }
+
+  Color _pillColor() {
+    switch (s.state) {
+      case CapyState.thinking:
+        return CapyColors.purple;
+      case CapyState.speaking:
+        return CapyColors.orange;
+      case CapyState.oops:
+        return CapyColors.red;
+      default:
+        return CapyColors.green;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final talking = s.history.isNotEmpty ||
+        s.state == CapyState.listening ||
+        s.state == CapyState.thinking ||
+        s.state == CapyState.speaking ||
+        s.state == CapyState.connecting;
+
+    if (!talking) {
+      return Center(child: SingleChildScrollView(child: widget.fallback));
+    }
+    _autoScroll();
+
+    final items = <Widget>[
+      for (final m in s.history)
+        _AnimatedBubble(
+          key: ValueKey(m.id),
+          child: m.fromChild
+              ? _bubble(m.text, child: true)
+              : _bubble(m.text, child: false, name: s.character.name),
+        ),
+      if (s.state == CapyState.listening)
+        _AnimatedBubble(
+          key: const ValueKey('listen'),
+          child: _bubble('Bạn nói đi, ${s.character.name} nghe nè!',
+              child: true, placeholder: true),
+        ),
+      if (s.state == CapyState.thinking)
+        _AnimatedBubble(
+          key: const ValueKey('typing'),
+          child: _bubble('…', child: false, name: s.character.name, placeholder: true),
+        ),
+      if (s.state == CapyState.oops)
+        _AnimatedBubble(
+          key: const ValueKey('oops'),
+          child: _bubble('Oops! Say it again? Bạn nói to hơn một chút nhé!',
+              child: false, name: s.character.name),
+        ),
+    ];
+
+    final pill = _pill();
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.75),
+        borderRadius: BorderRadius.circular(32),
+        boxShadow: const [
+          BoxShadow(color: CapyColors.cardShadow, offset: Offset(0, 6)),
+        ],
+      ),
+      child: Column(children: [
+        if (pill != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 16, bottom: 4),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 250),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+              decoration: BoxDecoration(
+                color: _pillColor(),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(pill,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800)),
+            ),
+          ),
+        Expanded(
+          child: ShaderMask(
+            // Mờ dần ở mép trên: tin cũ "trôi" lên rồi biến mất.
+            shaderCallback: (r) => const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Colors.transparent, Colors.black, Colors.black],
+              stops: [0, 0.18, 1],
+            ).createShader(r),
+            blendMode: BlendMode.dstIn,
+            child: ListView(
+              controller: _scroll,
+              padding: const EdgeInsets.fromLTRB(24, 60, 24, 24),
+              children: items,
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _bubble(String text,
+      {required bool child, String? name, bool placeholder = false}) {
+    final color = child ? CapyColors.greenPale : Colors.white;
+    final radius = child
+        ? const BorderRadius.only(
+            topLeft: Radius.circular(26),
+            topRight: Radius.circular(26),
+            bottomLeft: Radius.circular(26),
+            bottomRight: Radius.circular(6))
+        : const BorderRadius.only(
+            topLeft: Radius.circular(26),
+            topRight: Radius.circular(26),
+            bottomRight: Radius.circular(26),
+            bottomLeft: Radius.circular(6));
+    return Align(
+      alignment: child ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        constraints: const BoxConstraints(maxWidth: 640),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: radius,
+          boxShadow: child
+              ? null
+              : const [
+                  BoxShadow(color: CapyColors.cardShadow, offset: Offset(0, 4)),
+                ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(child ? 'Bạn' : (name ?? ''),
+                style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: child ? const Color(0xFF2E6B45) : CapyColors.orangeDark)),
+            const SizedBox(height: 2),
+            Text(text,
+                style: TextStyle(
+                    fontSize: placeholder ? 22 : 27,
+                    height: 1.3,
+                    fontWeight: placeholder ? FontWeight.w500 : FontWeight.w700,
+                    color: child ? const Color(0xFF1F3B2A) : CapyColors.ink)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Bong bóng chat xuất hiện bằng cách trượt lên và hiện dần.
+class _AnimatedBubble extends StatelessWidget {
+  final Widget child;
+  const _AnimatedBubble({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 380),
+      curve: Curves.easeOutCubic,
+      builder: (context, v, c) => Opacity(
+        opacity: v,
+        child: Transform.translate(offset: Offset(0, (1 - v) * 28), child: c),
+      ),
+      child: child,
     );
   }
 }

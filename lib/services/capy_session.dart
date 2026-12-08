@@ -28,6 +28,14 @@ enum CapyState {
 
 /// Bộ não của app: nói chuyện với server Xiaozhi và quyết định Capy
 /// đang ở trạng thái nào, mang biểu cảm gì.
+/// Một câu trong lịch sử trò chuyện (hiện trong khung chat trên PC).
+class ChatMsg {
+  final int id;
+  final bool fromChild;
+  String text;
+  ChatMsg(this.id, this.fromChild, this.text);
+}
+
 class CapySession extends ChangeNotifier {
   final AudioEngine _audio = AudioEngine();
   DeviceIdentity? identity;
@@ -44,6 +52,16 @@ class CapySession extends ChangeNotifier {
   String? activationCode;
   String? errorText;
   int stars = 0;
+
+  /// Lịch sử cuộc trò chuyện hiện tại (xoá khi về màn hình chờ).
+  final List<ChatMsg> history = [];
+  int _msgId = 0;
+  bool _replyOpen = false;
+
+  void _addMsg(bool fromChild, String text) {
+    history.add(ChatMsg(_msgId++, fromChild, text));
+    if (history.length > 40) history.removeAt(0);
+  }
 
   /// Capy đang ngủ gật ở màn hình chờ.
   bool sleeping = false;
@@ -335,6 +353,8 @@ class CapySession extends ChangeNotifier {
     await _audio.stopPlayback();
     await _closeWs();
     stars = 0;
+    history.clear();
+    _replyOpen = false;
     childText = '';
     capyText = '';
     if (state != CapyState.activation && state != CapyState.noMic) {
@@ -372,6 +392,8 @@ class CapySession extends ChangeNotifier {
         if (text.isEmpty) break;
         _listenTimer?.cancel();
         childText = text;
+        _addMsg(true, text);
+        _replyOpen = false;
         _audio.stopMic();
         _set(CapyState.thinking, CapyFace.suyNghi);
         break;
@@ -389,6 +411,7 @@ class CapySession extends ChangeNotifier {
   void _onTts(Map<String, dynamic> data) {
     switch (data['state']) {
       case 'start':
+        _replyOpen = false;
         _listenTimer?.cancel();
         _audio.stopMic();
         capyText = '';
@@ -398,6 +421,12 @@ class CapySession extends ChangeNotifier {
         final text = (data['text'] ?? '').toString().trim();
         if (text.isEmpty) break;
         capyText = text;
+        if (_replyOpen && history.isNotEmpty && !history.last.fromChild) {
+          history.last.text = '${history.last.text} $text';
+        } else {
+          _addMsg(false, text);
+          _replyOpen = true;
+        }
         if (state != CapyState.speaking) {
           state = CapyState.speaking;
           face = CapyFace.noiMo;
