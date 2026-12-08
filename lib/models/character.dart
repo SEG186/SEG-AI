@@ -99,5 +99,11 @@ const List<Character> kCharacters = [
     ext: 'webp',
     faces: {...CapyFace.values},
   ),
+  Character(
+    id: 'sunflower',
+    name: 'Sunflower',
+    ext: 'webp',
+    faces: {...CapyFace.values},
+  ),
   Character(id: 'capy', name: 'Capy trà sữa'),
 ];

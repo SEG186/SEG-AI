@@ -37,6 +37,7 @@ flutter:
 
   assets:
     - assets/characters/capy3d/
+    - assets/characters/sunflower/
     - assets/characters/capy/
 
   fonts:
