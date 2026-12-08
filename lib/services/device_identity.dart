@@ -75,6 +75,17 @@ class AppPrefs {
   static Future<void> saveCharacter(String id) async =>
       (await SharedPreferences.getInstance()).setString(_kCharacter, id);
 
+  static Future<(int?, double?)> loadLipSync() async {
+    final p = await SharedPreferences.getInstance();
+    return (p.getInt('lip_latency_ms'), p.getDouble('lip_sensitivity'));
+  }
+
+  static Future<void> saveLipSync(int latencyMs, double sensitivity) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setInt('lip_latency_ms', latencyMs);
+    await p.setDouble('lip_sensitivity', sensitivity);
+  }
+
   static Future<void> saveMission(String id) async =>
       (await SharedPreferences.getInstance()).setString(_kMission, id);
 }

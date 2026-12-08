@@ -70,6 +70,61 @@ Future<void> showSettingsSheet(BuildContext context, CapySession s) {
             ),
           ),
           const SizedBox(height: 8),
+          const Text('Nhép miệng',
+              style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: CapyColors.ink)),
+          StatefulBuilder(
+            builder: (ctx2, setLocal) => Column(children: [
+              Row(children: [
+                const SizedBox(
+                    width: 150,
+                    child: Text('Độ trễ loa',
+                        style: TextStyle(color: CapyColors.inkSoft))),
+                Expanded(
+                  child: Slider(
+                    value: s.lipLatencyMs.toDouble().clamp(0, 500),
+                    min: 0,
+                    max: 500,
+                    divisions: 25,
+                    label: '${s.lipLatencyMs} ms',
+                    onChanged: (v) {
+                      s.setLipSync(latencyMs: v.round());
+                      setLocal(() {});
+                    },
+                  ),
+                ),
+                SizedBox(width: 64, child: Text('${s.lipLatencyMs} ms')),
+              ]),
+              Row(children: [
+                const SizedBox(
+                    width: 150,
+                    child: Text('Độ nhạy miệng',
+                        style: TextStyle(color: CapyColors.inkSoft))),
+                Expanded(
+                  child: Slider(
+                    value: s.lipSensitivity.clamp(0.5, 3.0),
+                    min: 0.5,
+                    max: 3.0,
+                    divisions: 25,
+                    label: s.lipSensitivity.toStringAsFixed(1),
+                    onChanged: (v) {
+                      s.setLipSync(sensitivity: v);
+                      setLocal(() {});
+                    },
+                  ),
+                ),
+                SizedBox(
+                    width: 64, child: Text('×${s.lipSensitivity.toStringAsFixed(1)}')),
+              ]),
+              const Text(
+                'Miệng mở trước tiếng → tăng độ trễ. Miệng ít mở → tăng độ nhạy.',
+                style: TextStyle(fontSize: 13, color: CapyColors.inkSoft),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: otaCtrl,
             decoration: const InputDecoration(

@@ -21,6 +21,10 @@ class AppConfig {
   /// Không ai dùng bao lâu thì Capy ngủ gật.
   static const Duration sleepAfter = Duration(minutes: 2);
 
+  /// Bù độ trễ loa khi nhép miệng (ms): loa phát chậm hơn lúc app đưa
+  /// âm thanh vào, nên miệng phải chờ một chút cho khớp tiếng.
+  static const int lipLatencyMs = 160;
+
   /// Âm lượng giọng (0..1) vượt ngưỡng này thì Capy mở miệng.
   static const double mouthOpenLevel = 0.03;
 

@@ -45,15 +45,25 @@ class AudioEngine {
   // Âm lượng từng đoạn đang chờ phát, để nhép miệng đúng lúc.
   final List<_LevelSeg> _levels = [];
 
-  /// Âm lượng (0..1) của đoạn giọng đang phát ra loa lúc này.
-  double get currentLevel {
-    final now = DateTime.now();
-    while (_levels.isNotEmpty && _levels.first.end.isBefore(now)) {
+  /// Âm lượng (0..1) của giọng Capy phát ra loa tại thời điểm [t].
+  /// Mỗi gói 60 ms được chia nhỏ thành đoạn 20 ms để miệng nhép mịn hơn.
+  double levelAt(DateTime t) {
+    final keepFrom = t.subtract(const Duration(seconds: 2));
+    while (_levels.isNotEmpty && _levels.first.end.isBefore(keepFrom)) {
       _levels.removeAt(0);
     }
-    if (_levels.isEmpty || _levels.first.start.isAfter(now)) return 0;
-    return _levels.first.level;
+    for (final seg in _levels) {
+      if (seg.start.isAfter(t)) break;
+      if (!seg.end.isBefore(t)) return seg.level;
+    }
+    return 0;
   }
+
+  /// Âm lượng hiện tại của giọng Capy (không bù độ trễ loa).
+  double get currentLevel => levelAt(DateTime.now());
+
+  /// Âm lượng micro (0..1) của gói gần nhất – để vòng "đang nghe" phập phồng.
+  double micLevel = 0;
 
   /// Các gói Opus 60 ms sẵn sàng gửi lên server.
   Stream<Uint8List> get opusFrames => _opusOut.stream;
@@ -121,6 +131,7 @@ class AudioEngine {
       for (var i = 0; i < pcm.length; i++) {
         pcm[i] = frame.getInt16(i * 2, Endian.little);
       }
+      micLevel = _rms(pcm);
       try {
         _opusOut.add(_encoder.encode(input: pcm));
       } catch (e) {
@@ -138,6 +149,7 @@ class AudioEngine {
     _recording = false;
     await _micSub?.cancel();
     _micSub = null;
+    micLevel = 0;
     try {
       await _recorder.stop();
     } catch (_) {}
@@ -175,10 +187,16 @@ class AudioEngine {
       await _player!.feed(pcm);
 
       final now = DateTime.now();
-      final start = _playbackEndsAt.isAfter(now) ? _playbackEndsAt : now;
-      _playbackEndsAt = start.add(Duration(
-          microseconds: pcm.length * 1000000 ~/ AppConfig.sampleRate));
-      _levels.add(_LevelSeg(start, _playbackEndsAt, _rms(pcm)));
+      var t = _playbackEndsAt.isAfter(now) ? _playbackEndsAt : now;
+      const sub = AppConfig.sampleRate ~/ 50; // 20 ms
+      for (var i = 0; i < pcm.length; i += sub) {
+        final n = math.min(sub, pcm.length - i);
+        final end =
+            t.add(Duration(microseconds: n * 1000000 ~/ AppConfig.sampleRate));
+        _levels.add(_LevelSeg(t, end, _rms(Int16List.sublistView(pcm, i, i + n))));
+        t = end;
+      }
+      _playbackEndsAt = t;
     } catch (e) {
       debugPrint('Phát âm thanh lỗi: $e');
       await stopPlayback();

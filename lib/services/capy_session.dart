@@ -50,6 +50,21 @@ class CapySession extends ChangeNotifier {
   Timer? _sleepTimer;
   Timer? _flashTimer;
 
+  /// Cảm xúc của câu trả lời hiện tại (AI gửi về). Nhân vật thể hiện
+  /// cảm xúc này lúc ngắt nghỉ giữa các câu; còn lúc phát ra tiếng thì
+  /// luôn nhép miệng.
+  CapyFace? speechAccent;
+
+  /// Biểu cảm "bùng nổ" ngắn (ăn mừng khi khen bé). Mỗi lần mới tăng
+  /// [burstId] để nhân vật biết mà nhảy lên.
+  CapyFace? burstFace;
+  DateTime burstUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  int burstId = 0;
+
+  /// Bù độ trễ của loa (ms) và độ nhạy nhép miệng – chỉnh trong Cài đặt.
+  int lipLatencyMs = AppConfig.lipLatencyMs;
+  double lipSensitivity = 1.0;
+
   IOWebSocketChannel? _ws;
   StreamSubscription? _wsSub;
   StreamSubscription<Uint8List>? _micSub;
@@ -67,6 +82,9 @@ class CapySession extends ChangeNotifier {
 
   Future<void> start() async {
     final (charId, missionId) = await AppPrefs.load();
+    final (lat, sens) = await AppPrefs.loadLipSync();
+    lipLatencyMs = lat ?? AppConfig.lipLatencyMs;
+    lipSensitivity = sens ?? 1.0;
     character = kCharacters.firstWhere((c) => c.id == charId,
         orElse: () => kCharacters.first);
     mission = kMissions.firstWhere((m) => m.id == missionId,
@@ -276,6 +294,8 @@ class CapySession extends ChangeNotifier {
     childText = '';
     capyText = '';
     _emotion = '';
+    speechAccent = null;
+    burstFace = null;
     _sendJson({
       'session_id': _sessionId,
       'type': 'listen',
@@ -357,8 +377,8 @@ class CapySession extends ChangeNotifier {
         break;
       case 'llm':
         _emotion = (data['emotion'] ?? '').toString();
-        final ef = _emotionFace(_emotion);
-        if (ef != null && state == CapyState.speaking) _flash(ef);
+        speechAccent = _emotionFace(_emotion);
+        notifyListeners();
         break;
       case 'tts':
         _onTts(data);
@@ -373,9 +393,6 @@ class CapySession extends ChangeNotifier {
         _audio.stopMic();
         capyText = '';
         _set(CapyState.speaking, CapyFace.noiMo);
-        // Cảm xúc AI gửi trước khi nói: hiện thoáng qua rồi nhép miệng.
-        final ef = _emotionFace(_emotion);
-        if (ef != null) _flash(ef);
         break;
       case 'sentence_start':
         final text = (data['text'] ?? '').toString().trim();
@@ -387,7 +404,10 @@ class CapySession extends ChangeNotifier {
         }
         if (_isPraise(text)) {
           stars++;
-          _flash(CapyFace.anMung, const Duration(milliseconds: 1800));
+          _flash(CapyFace.anMung, const Duration(milliseconds: 1600));
+        } else if (text.endsWith('?') && speechAccent == null) {
+          // Đang hỏi bé: lúc ngừng chờ thì tò mò.
+          speechAccent = CapyFace.ngacNhien;
         }
         notifyListeners();
         break;
@@ -464,17 +484,29 @@ class CapySession extends ChangeNotifier {
     return null;
   }
 
-  /// Hiện một biểu cảm thoáng qua khi đang nói, rồi quay lại nhép miệng.
+  /// Biểu cảm bùng nổ ngắn (vd. ăn mừng). Nhân vật tự quay lại nhép miệng
+  /// khi hết thời gian, không cần đổi [face].
   void _flash(CapyFace f, [Duration d = const Duration(milliseconds: 1300)]) {
-    face = f;
+    burstFace = f;
+    burstUntil = DateTime.now().add(d);
+    burstId++;
     notifyListeners();
-    _flashTimer?.cancel();
-    _flashTimer = Timer(d, () {
-      if (state == CapyState.speaking && !_disposed) {
-        face = CapyFace.noiMo;
-        notifyListeners();
-      }
-    });
+  }
+
+  /// Âm lượng giọng Capy (đã bù độ trễ loa, nhân độ nhạy) – nhép miệng.
+  double get voiceLevel =>
+      _audio.levelAt(DateTime.now()
+          .subtract(Duration(milliseconds: lipLatencyMs))) *
+      lipSensitivity;
+
+  /// Âm lượng micro lúc bé đang nói.
+  double get micLevel => _audio.micLevel;
+
+  Future<void> setLipSync({int? latencyMs, double? sensitivity}) async {
+    if (latencyMs != null) lipLatencyMs = latencyMs;
+    if (sensitivity != null) lipSensitivity = sensitivity;
+    await AppPrefs.saveLipSync(lipLatencyMs, lipSensitivity);
+    notifyListeners();
   }
 
   // ================= Tiện ích =================

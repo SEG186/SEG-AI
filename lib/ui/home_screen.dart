@@ -25,16 +25,10 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _mascot({required CapyState state, required double size}) {
     return GestureDetector(
       onTap: s.wake,
-      child: CapyMascot(
-        character: s.character,
-        face: s.face,
-        state: state,
-        size: size,
-        sleeping: s.sleeping,
-        mouthOpen: () => s.mouthOpen,
-      ),
+      child: CapyMascot(session: s, size: size),
     );
   }
+
 
   @override
   void didChangeDependencies() {
