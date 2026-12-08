@@ -48,6 +48,7 @@ class CapySession extends ChangeNotifier {
   /// Capy đang ngủ gật ở màn hình chờ.
   bool sleeping = false;
   Timer? _sleepTimer;
+  Timer? _flashTimer;
 
   IOWebSocketChannel? _ws;
   StreamSubscription? _wsSub;
@@ -356,10 +357,8 @@ class CapySession extends ChangeNotifier {
         break;
       case 'llm':
         _emotion = (data['emotion'] ?? '').toString();
-        if (state == CapyState.speaking) {
-          face = _faceForSpeech(capyText);
-          notifyListeners();
-        }
+        final ef = _emotionFace(_emotion);
+        if (ef != null && state == CapyState.speaking) _flash(ef);
         break;
       case 'tts':
         _onTts(data);
@@ -374,18 +373,22 @@ class CapySession extends ChangeNotifier {
         _audio.stopMic();
         capyText = '';
         _set(CapyState.speaking, CapyFace.noiMo);
+        // Cảm xúc AI gửi trước khi nói: hiện thoáng qua rồi nhép miệng.
+        final ef = _emotionFace(_emotion);
+        if (ef != null) _flash(ef);
         break;
       case 'sentence_start':
         final text = (data['text'] ?? '').toString().trim();
         if (text.isEmpty) break;
         capyText = text;
+        if (state != CapyState.speaking) {
+          state = CapyState.speaking;
+          face = CapyFace.noiMo;
+        }
         if (_isPraise(text)) {
           stars++;
-          face = CapyFace.anMung;
-        } else {
-          face = _faceForSpeech(text);
+          _flash(CapyFace.anMung, const Duration(milliseconds: 1800));
         }
-        if (state != CapyState.speaking) state = CapyState.speaking;
         notifyListeners();
         break;
       case 'stop':
@@ -437,34 +440,41 @@ class CapySession extends ChangeNotifier {
     return _praiseWords.any(t.contains);
   }
 
-  CapyFace _faceForSpeech(String text) {
-    switch (_emotion) {
+  /// Biểu cảm đặc biệt theo cảm xúc AI gửi về. null = cứ nhép miệng bình
+  /// thường (hình nhép miệng vốn đã tươi cười, hợp với cảm xúc vui).
+  CapyFace? _emotionFace(String emotion) {
+    switch (emotion) {
       case 'sad':
       case 'crying':
         return CapyFace.buon;
       case 'embarrassed':
       case 'angry':
         return CapyFace.loLang;
-      case 'happy':
       case 'laughing':
       case 'funny':
-      case 'silly':
         return CapyFace.cuoiLon;
       case 'surprised':
       case 'shocked':
       case 'confused':
-      case 'thinking':
         return CapyFace.ngacNhien;
       case 'loving':
-      case 'cool':
-      case 'relaxed':
-      case 'confident':
       case 'kissy':
         return CapyFace.vui;
     }
-    // Mặc định: nhép miệng theo giọng (nhân vật nào không có cặp hình
-    // nhép miệng thì tự dùng hình "cười lớn").
-    return CapyFace.noiMo;
+    return null;
+  }
+
+  /// Hiện một biểu cảm thoáng qua khi đang nói, rồi quay lại nhép miệng.
+  void _flash(CapyFace f, [Duration d = const Duration(milliseconds: 1300)]) {
+    face = f;
+    notifyListeners();
+    _flashTimer?.cancel();
+    _flashTimer = Timer(d, () {
+      if (state == CapyState.speaking && !_disposed) {
+        face = CapyFace.noiMo;
+        notifyListeners();
+      }
+    });
   }
 
   // ================= Tiện ích =================
@@ -494,6 +504,7 @@ class CapySession extends ChangeNotifier {
     face = f;
     sleeping = false;
     _sleepTimer?.cancel();
+    _flashTimer?.cancel();
     if (s == CapyState.idle) _armSleep();
     notifyListeners();
   }
@@ -528,6 +539,7 @@ class CapySession extends ChangeNotifier {
     _listenTimer?.cancel();
     _oopsTimer?.cancel();
     _sleepTimer?.cancel();
+    _flashTimer?.cancel();
     _micSub?.cancel();
     _closeWs();
     _audio.dispose();

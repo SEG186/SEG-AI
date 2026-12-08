@@ -155,7 +155,20 @@ class AudioEngine {
     _player = p;
   }
 
-  Future<void> playOpus(Uint8List opus) async {
+  Future<void> _playChain = Future.value();
+  int _playEpoch = 0;
+
+  /// Phát lần lượt từng gói, không chen nhau (tránh tạo 2 máy phát).
+  Future<void> playOpus(Uint8List opus) {
+    final epoch = _playEpoch;
+    _playChain = _playChain.then((_) async {
+      if (epoch != _playEpoch) return; // đã bị ngắt
+      await _playOne(opus);
+    });
+    return _playChain;
+  }
+
+  Future<void> _playOne(Uint8List opus) async {
     try {
       await _ensurePlayer();
       final pcm = _decoder.decode(input: opus);
@@ -181,6 +194,7 @@ class AudioEngine {
   }
 
   Future<void> stopPlayback() async {
+    _playEpoch++;
     final p = _player;
     _player = null;
     _playbackEndsAt = DateTime.fromMillisecondsSinceEpoch(0);
