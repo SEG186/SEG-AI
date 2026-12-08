@@ -14,7 +14,8 @@ import 'capy_colors.dart';
 ///   thân nhún và co giãn theo nhịp giọng; lúc ngắt nghỉ giữa câu thì
 ///   thể hiện cảm xúc của câu trả lời.
 /// - Khen bé: nhảy lên, tiếp đất có độ nảy, pháo giấy bung ra.
-/// - Đang nghe: nghiêng người về phía bé, vòng xanh phập phồng theo micro.
+/// - Đang nghe: nghiêng người về phía bé, nhún theo giọng bé (nền giữ nguyên
+///   như lúc chờ, không có vòng tròn phía sau).
 /// - Đang nghĩ: nghiêng đầu qua lại chậm rãi.
 /// - Chờ: thở, đung đưa, thỉnh thoảng nhún nhảy. Ngủ: thở chậm + Zzz.
 class CapyMascot extends StatefulWidget {
@@ -244,8 +245,6 @@ class _CapyMascotState extends State<CapyMascot>
     final size = widget.size;
     final ch = s.character;
     final imgH = size * 0.9;
-    final listening =
-        s.state == CapyState.listening || s.state == CapyState.connecting;
 
     final face = _faceNow();
     Widget picture;
@@ -277,7 +276,6 @@ class _CapyMascotState extends State<CapyMascot>
 
     final lift = (-_jumpY + -_dy).clamp(0.0, size); // độ cao so với mặt đất
     final shadowScale = (1 - lift / (size * 0.25)).clamp(0.5, 1.0);
-    final ring = 1 + math.sin(_t * 2 * math.pi / 1.6) * 0.02 + _mic * 3;
 
     return SizedBox(
       width: size,
@@ -286,28 +284,6 @@ class _CapyMascotState extends State<CapyMascot>
         clipBehavior: Clip.none,
         alignment: Alignment.center,
         children: [
-          // Vòng xanh "đang nghe" phập phồng theo giọng bé.
-          AnimatedOpacity(
-            opacity: listening ? 1 : 0,
-            duration: const Duration(milliseconds: 300),
-            child: Transform.scale(
-              scale: ring.clamp(1.0, 1.25),
-              child: Container(
-                width: size * 0.92,
-                height: size * 0.92,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: CapyColors.greenRing,
-                  boxShadow: [
-                    BoxShadow(
-                      color: CapyColors.green.withValues(alpha: 0.12),
-                      spreadRadius: size * 0.04,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
           // Bóng dưới chân: nhỏ lại khi nhân vật nhảy lên.
           Positioned(
             bottom: size * 0.035,
