@@ -4,6 +4,7 @@ import 'package:opus_dart/opus_dart.dart';
 import 'package:opus_flutter/opus_flutter.dart' as opus_flutter;
 
 import 'services/capy_session.dart';
+import 'services/windows_kiosk.dart';
 import 'ui/capy_colors.dart';
 import 'ui/home_screen.dart';
 
@@ -16,7 +17,15 @@ Future<void> main() async {
   // Chế độ kiosk: ẩn thanh trạng thái và thanh điều hướng.
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
+  await WindowsKiosk.load();
   runApp(const CapyApp());
+
+  // Windows: đợi cửa sổ hiện lên rồi đưa app sang màn hình cảm ứng.
+  if (WindowsKiosk.supported) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future.delayed(const Duration(milliseconds: 800), WindowsKiosk.apply);
+    });
+  }
 }
 
 class CapyApp extends StatefulWidget {

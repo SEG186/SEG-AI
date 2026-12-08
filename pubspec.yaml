@@ -24,6 +24,9 @@ dependencies:
   audio_session: ^0.1.18
   flutter_pcm_player: ^0.0.1
   record: ^5.2.1
+  # Windows: chế độ quầy lễ tân 2 màn hình (toàn màn hình, không giành bàn phím)
+  win32: ">=5.10.1 <5.14.0"
+  ffi: ^2.1.3
   # Phát âm thanh trên Windows
   mp_audio_stream: ^0.2.2
 

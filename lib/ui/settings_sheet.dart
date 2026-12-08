@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../config.dart';
 import '../services/capy_session.dart';
 import '../services/device_identity.dart';
+import '../services/windows_kiosk.dart';
 import 'capy_colors.dart';
 
 /// Cài đặt dành cho nhân viên (giữ 3 giây vào tên trung tâm để mở).
@@ -12,7 +13,8 @@ Future<void> showSettingsSheet(BuildContext context, CapySession s) {
   final otaCtrl =
       TextEditingController(text: id?.otaUrl ?? AppConfig.defaultOtaUrl);
 
-  return showModalBottomSheet(
+  WindowsKiosk.allowKeyboard(true);
+  final sheet = showModalBottomSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.white,
@@ -135,6 +137,7 @@ Future<void> showSettingsSheet(BuildContext context, CapySession s) {
             ),
           ),
           const SizedBox(height: 16),
+          if (WindowsKiosk.supported) const _WindowsKioskSection(),
           Wrap(spacing: 12, runSpacing: 12, children: [
             FilledButton(
               style: FilledButton.styleFrom(backgroundColor: CapyColors.green),
@@ -185,6 +188,7 @@ Future<void> showSettingsSheet(BuildContext context, CapySession s) {
       ),
     ),
   );
+  return sheet.whenComplete(() => WindowsKiosk.allowKeyboard(false));
 }
 
 Widget _row(String k, String v) => Padding(
@@ -202,3 +206,74 @@ Widget _row(String k, String v) => Padding(
                     color: CapyColors.ink))),
       ]),
     );
+
+/// Cài đặt cho máy tính Windows 2 màn hình.
+class _WindowsKioskSection extends StatefulWidget {
+  const _WindowsKioskSection();
+
+  @override
+  State<_WindowsKioskSection> createState() => _WindowsKioskSectionState();
+}
+
+class _WindowsKioskSectionState extends State<_WindowsKioskSection> {
+  late final List<KioskDisplay> _displays = WindowsKiosk.displays();
+
+  Future<void> _update(VoidCallback change) async {
+    setState(change);
+    await WindowsKiosk.save();
+    await WindowsKiosk.apply();
+    WindowsKiosk.allowKeyboard(true); // vẫn đang mở Cài đặt
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final target = WindowsKiosk.target();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Máy tính (Windows)',
+              style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: CapyColors.ink)),
+          const SizedBox(height: 6),
+          const Text('Hiện app trên màn hình:',
+              style: TextStyle(fontSize: 14, color: CapyColors.inkSoft)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final d in _displays)
+              ChoiceChip(
+                label: Text(d.label),
+                selected: target?.index == d.index,
+                onSelected: (_) => _update(() => WindowsKiosk.displayIndex = d.index),
+              ),
+          ]),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Toàn màn hình (chế độ quầy lễ tân)'),
+            subtitle: const Text('Không viền, không có nút đóng để học sinh bấm nhầm.'),
+            value: WindowsKiosk.enabled,
+            onChanged: (v) => _update(() => WindowsKiosk.enabled = v),
+          ),
+          if (_displays.length > 1)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Không giành bàn phím của nhân viên'),
+              subtitle: const Text(
+                  'Học sinh chạm vào app không làm mất chỗ đang gõ ở màn hình làm việc.'),
+              value: WindowsKiosk.noActivate,
+              onChanged: (v) => _update(() => WindowsKiosk.noActivate = v),
+            ),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(foregroundColor: CapyColors.red),
+            onPressed: WindowsKiosk.quit,
+            icon: const Icon(Icons.power_settings_new_rounded),
+            label: const Text('Thoát app'),
+          ),
+        ],
+      ),
+    );
+  }
+}

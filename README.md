@@ -92,6 +92,13 @@ Vào **Actions → Build Capy SEG → Run workflow** và tích **Build thêm b�
 4. Lần đầu mở, app hiện mã 6 số như trên tablet. Máy Windows có mã máy riêng, nên phải thêm thiết bị trên xiaozhi.me.
 5. Muốn máy chỉ chạy mỗi app này (kiosk), dùng **Assigned Access** của Windows hoặc cho `SEG_AI.exe` chạy cùng Windows (bỏ shortcut vào thư mục `shell:startup`).
 
+### Máy tính 2 màn hình (1 màn nhân viên, 1 màn cảm ứng cho học sinh)
+
+- App tự mở **toàn màn hình trên màn hình phụ**. Muốn đổi màn hình: giữ 3 giây vào chữ "Anh Ngữ Hướng Dương", vào mục **Máy tính (Windows)** và chọn màn hình.
+- **Không giành bàn phím**: học sinh chạm vào app không làm mất chỗ đang gõ của nhân viên ở màn hình kia.
+- Thoát app: Cài đặt ẩn → **Thoát app**.
+- Nếu chạm vào màn cảm ứng mà con trỏ lại nhảy sang màn kia: vào *Control Panel → Tablet PC Settings → Setup…*, chọn *Touch input*, rồi làm theo hướng dẫn (bấm Enter ở màn không cảm ứng, chạm vào màn cảm ứng).
+
 ---
 
 ## Cấu trúc code
