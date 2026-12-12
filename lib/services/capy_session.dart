@@ -11,6 +11,7 @@ import '../models/mission.dart';
 import 'audio_engine.dart';
 import 'device_identity.dart';
 import 'ota_client.dart';
+import 'wake_word.dart';
 
 /// Các màn hình (trạng thái) của Capy.
 enum CapyState {
@@ -38,6 +39,20 @@ class ChatMsg {
 
 class CapySession extends ChangeNotifier {
   final AudioEngine _audio = AudioEngine();
+  final WakeWordService _wake = WakeWordService();
+
+  /// Gọi bằng giọng nói ("Hi Nana") ở màn hình chờ.
+  bool wakeEnabled = true;
+  String wakePhraseId = 'nana';
+  bool _waking = false;
+
+  /// Câu gọi đang dùng, để hiện lên màn hình ("Hi Nana").
+  String get wakeLabel => kWakePhrases
+      .firstWhere((p) => p.id == wakePhraseId, orElse: () => kWakePhrases.first)
+      .label;
+
+  /// Đang nghe câu gọi (có mô hình và đã bật).
+  bool get wakeActive => wakeEnabled && _wake.ready;
   DeviceIdentity? identity;
   OtaClient? _ota;
   OtaResult? _otaResult;
@@ -117,7 +132,55 @@ class CapySession extends ChangeNotifier {
     _micSub = _audio.opusFrames.listen((frame) {
       if (state == CapyState.listening) _ws?.sink.add(frame);
     });
+    _audio.onPcm = _onPcmFrame;
+    final (we, wp) = await AppPrefs.loadWake();
+    wakeEnabled = we ?? true;
+    wakePhraseId = wp ?? 'nana';
+    if (wakeEnabled) await _wake.load(wakePhraseId);
     await _prepareServer();
+  }
+
+  // ================= Gọi bằng giọng nói =================
+
+  void _onPcmFrame(Int16List pcm) {
+    if (!wakeActive || _waking) return;
+    if (state != CapyState.idle && state != CapyState.oops) return;
+    if (_wake.feed(pcm)) _onWake();
+  }
+
+  Future<void> _onWake() async {
+    _waking = true;
+    try {
+      _oopsTimer?.cancel();
+      wake();
+      await _beginConversation(fromWake: true);
+    } finally {
+      _waking = false;
+    }
+  }
+
+  /// Bật mic để nghe câu gọi khi đang ở màn hình chờ.
+  void _armWakeMic() {
+    if (!wakeActive) return;
+    _wake.clear();
+    unawaited(_audio.startMic());
+  }
+
+  Future<void> setWake({bool? enabled, String? phraseId}) async {
+    if (enabled != null) wakeEnabled = enabled;
+    if (phraseId != null) wakePhraseId = phraseId;
+    await AppPrefs.saveWake(wakeEnabled, wakePhraseId);
+    if (wakeEnabled && (!_wake.ready || _wake.phraseId != wakePhraseId)) {
+      await _wake.load(wakePhraseId);
+    }
+    if (state == CapyState.idle || state == CapyState.oops) {
+      if (wakeActive) {
+        _armWakeMic();
+      } else {
+        await _audio.stopMic();
+      }
+    }
+    notifyListeners();
   }
 
   /// Dùng sau khi đổi địa chỉ server hoặc đặt lại mã máy trong Cài đặt.
@@ -250,7 +313,7 @@ class CapySession extends ChangeNotifier {
 
   // ================= Cuộc trò chuyện =================
 
-  Future<void> _beginConversation() async {
+  Future<void> _beginConversation({bool fromWake = false}) async {
     _oopsTimer?.cancel();
     if (_ws == null) {
       _set(CapyState.connecting, CapyFace.binhThuong);
@@ -263,6 +326,15 @@ class CapySession extends ChangeNotifier {
         unawaited(_prepareServer());
         return;
       }
+    }
+    if (fromWake) {
+      // Báo server là bé vừa gọi tên: AI sẽ chào lại, rồi app tự nghe tiếp.
+      _sendJson({
+        'session_id': _sessionId,
+        'type': 'listen',
+        'state': 'detect',
+        'text': wakeLabel.toLowerCase(),
+      });
     }
     await _startListening();
   }
@@ -321,6 +393,7 @@ class CapySession extends ChangeNotifier {
       'mode': 'auto',
     });
     await _audio.startMic();
+    _audio.sendToServer = true;
     _set(CapyState.listening, CapyFace.binhThuong);
     _listenTimer?.cancel();
     _listenTimer = Timer(AppConfig.listenTimeout, _onListenTimeout);
@@ -567,6 +640,7 @@ class CapySession extends ChangeNotifier {
     _sleepTimer?.cancel();
     _flashTimer?.cancel();
     if (s == CapyState.idle) _armSleep();
+    if (s == CapyState.idle || s == CapyState.oops) _armWakeMic();
     notifyListeners();
   }
 
@@ -604,6 +678,7 @@ class CapySession extends ChangeNotifier {
     _micSub?.cancel();
     _closeWs();
     _audio.dispose();
+    _wake.dispose();
     super.dispose();
   }
 }

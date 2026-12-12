@@ -190,12 +190,15 @@ class _HomeScreenState extends State<HomeScreen> {
         if (s.sleeping) {
           return _card(
             title: '$n đang ngủ… Zzz',
-            sub: 'Bấm nút xanh để đánh thức $n và nói chuyện nhé!',
+            sub: s.wakeActive
+                ? 'Gọi “${s.wakeLabel}” hoặc bấm nút xanh để đánh thức $n nhé!'
+                : 'Bấm nút xanh để đánh thức $n và nói chuyện nhé!',
           );
         }
         return _card(
           title: 'Hi! Mình là $n',
-          sub: s.mission.idleHint.replaceAll('{name}', n),
+          sub: s.mission.idleHint.replaceAll('{name}', n) +
+              (s.wakeActive ? '\nHoặc gọi “${s.wakeLabel}” nha!' : ''),
         );
       case CapyState.connecting:
         return Column(children: [

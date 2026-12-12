@@ -75,6 +75,17 @@ class AppPrefs {
   static Future<void> saveCharacter(String id) async =>
       (await SharedPreferences.getInstance()).setString(_kCharacter, id);
 
+  static Future<(bool?, String?)> loadWake() async {
+    final p = await SharedPreferences.getInstance();
+    return (p.getBool('wake_enabled'), p.getString('wake_phrase'));
+  }
+
+  static Future<void> saveWake(bool enabled, String phrase) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setBool('wake_enabled', enabled);
+    await p.setString('wake_phrase', phrase);
+  }
+
   static Future<(int?, double?)> loadLipSync() async {
     final p = await SharedPreferences.getInstance();
     return (p.getInt('lip_latency_ms'), p.getDouble('lip_sensitivity'));

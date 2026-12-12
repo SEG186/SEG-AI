@@ -27,6 +27,8 @@ dependencies:
   # Windows: chế độ quầy lễ tân 2 màn hình (toàn màn hình, không giành bàn phím)
   win32: ">=5.10.1 <5.14.0"
   ffi: ^2.1.3
+  # Nghe câu gọi "Hi Nana" ngay trên máy (không cần mạng)
+  sherpa_onnx: 2.0.4
   # Phát âm thanh trên Windows
   mp_audio_stream: ^0.2.2
 
@@ -40,6 +42,7 @@ flutter:
 
   assets:
     - assets/brand/
+    - assets/kws/
     - assets/characters/capy3d/
     - assets/characters/sunflower/
 

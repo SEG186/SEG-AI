@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../config.dart';
 import '../services/capy_session.dart';
 import '../services/device_identity.dart';
+import '../services/wake_word.dart';
 import '../services/windows_kiosk.dart';
 import 'capy_colors.dart';
 
@@ -72,6 +73,49 @@ Future<void> showSettingsSheet(BuildContext context, CapySession s) {
             ),
           ),
           const SizedBox(height: 8),
+          const Text('Gọi bằng giọng nói',
+              style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: CapyColors.ink)),
+          StatefulBuilder(
+            builder: (ctx3, setLocal) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Bé gọi tên là nhân vật trả lời'),
+                  subtitle: Text(s.wakeEnabled && !s.wakeActive
+                      ? 'Đang tải mô hình nghe…'
+                      : 'Nghe ngay trên máy, không gửi âm thanh lên mạng cho tới khi bé gọi.'),
+                  value: s.wakeEnabled,
+                  onChanged: (v) async {
+                    await s.setWake(enabled: v);
+                    setLocal(() {});
+                  },
+                ),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final p in kWakePhrases)
+                    ChoiceChip(
+                      label: Text(p.label),
+                      selected: s.wakePhraseId == p.id,
+                      onSelected: s.wakeEnabled
+                          ? (_) async {
+                              await s.setWake(phraseId: p.id);
+                              setLocal(() {});
+                            }
+                          : null,
+                    ),
+                ]),
+                const SizedBox(height: 4),
+                const Text(
+                  'Nhận cả “Hi / Hey / Hello + tên”. Gọi rõ, cách máy dưới 1,5 m.',
+                  style: TextStyle(fontSize: 13, color: CapyColors.inkSoft),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
           const Text('Nhép miệng',
               style: TextStyle(
                   fontSize: 16,

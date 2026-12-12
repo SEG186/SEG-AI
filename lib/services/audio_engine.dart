@@ -65,6 +65,12 @@ class AudioEngine {
   /// Âm lượng micro (0..1) của gói gần nhất – để vòng "đang nghe" phập phồng.
   double micLevel = 0;
 
+  /// Nhận từng gói PCM 60 ms (dùng cho nghe câu gọi "Hi Nana").
+  void Function(Int16List pcm)? onPcm;
+
+  /// Chỉ mã hoá Opus khi đang gửi giọng bé lên server.
+  bool sendToServer = false;
+
   /// Các gói Opus 60 ms sẵn sàng gửi lên server.
   Stream<Uint8List> get opusFrames => _opusOut.stream;
 
@@ -132,10 +138,13 @@ class AudioEngine {
         pcm[i] = frame.getInt16(i * 2, Endian.little);
       }
       micLevel = _rms(pcm);
-      try {
-        _opusOut.add(_encoder.encode(input: pcm));
-      } catch (e) {
-        debugPrint('Opus encode lỗi: $e');
+      onPcm?.call(pcm);
+      if (sendToServer) {
+        try {
+          _opusOut.add(_encoder.encode(input: pcm));
+        } catch (e) {
+          debugPrint('Opus encode lỗi: $e');
+        }
       }
       offset += frameBytes;
     }
@@ -145,6 +154,7 @@ class AudioEngine {
   }
 
   Future<void> stopMic() async {
+    sendToServer = false;
     if (!_recording) return;
     _recording = false;
     await _micSub?.cancel();

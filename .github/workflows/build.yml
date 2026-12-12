@@ -50,7 +50,7 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Build APK
-        run: flutter build apk --release
+        run: flutter build apk --release --target-platform android-arm,android-arm64
 
       - name: Đổi tên file
         run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/SEG-AI.apk
