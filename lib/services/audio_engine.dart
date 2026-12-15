@@ -190,10 +190,31 @@ class AudioEngine {
     return _playChain;
   }
 
+  /// Phát âm thanh PCM 16 kHz có sẵn (hiệu ứng, giọng nhại), cũng có
+  /// nhép miệng như giọng AI.
+  Future<void> playPcm(Int16List pcm) {
+    final epoch = _playEpoch;
+    _playChain = _playChain.then((_) async {
+      if (epoch != _playEpoch) return;
+      await _playDecoded(pcm);
+    });
+    return _playChain;
+  }
+
   Future<void> _playOne(Uint8List opus) async {
+    final Int16List pcm;
+    try {
+      pcm = _decoder.decode(input: opus);
+    } catch (e) {
+      debugPrint('Giải mã Opus lỗi: $e');
+      return;
+    }
+    await _playDecoded(pcm);
+  }
+
+  Future<void> _playDecoded(Int16List pcm) async {
     try {
       await _ensurePlayer();
-      final pcm = _decoder.decode(input: opus);
       await _player!.feed(pcm);
 
       final now = DateTime.now();
@@ -212,6 +233,10 @@ class AudioEngine {
       await stopPlayback();
     }
   }
+
+  /// Loa đang phát (hoặc vừa phát xong dưới 0,4 giây).
+  bool get isPlaying => _playbackEndsAt
+      .isAfter(DateTime.now().subtract(const Duration(milliseconds: 400)));
 
   /// Chờ loa phát hết phần âm thanh còn trong bộ đệm.
   Future<void> waitPlaybackDone() async {

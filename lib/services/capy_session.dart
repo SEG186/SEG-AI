@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +12,7 @@ import '../models/mission.dart';
 import 'audio_engine.dart';
 import 'device_identity.dart';
 import 'ota_client.dart';
+import 'sfx.dart';
 import 'wake_word.dart';
 
 /// Các màn hình (trạng thái) của Capy.
@@ -29,6 +31,9 @@ enum CapyState {
 
 /// Bộ não của app: nói chuyện với server Xiaozhi và quyết định Capy
 /// đang ở trạng thái nào, mang biểu cảm gì.
+/// Các kiểu chạm vào nhân vật (như Talking Tom).
+enum PokeKind { head, belly, feet, pet, swipeLeft, swipeRight, combo, wakeUp }
+
 /// Một câu trong lịch sử trò chuyện (hiện trong khung chat trên PC).
 class ChatMsg {
   final int id;
@@ -52,7 +57,24 @@ class CapySession extends ChangeNotifier {
       .label;
 
   /// Đang nghe câu gọi (có mô hình và đã bật).
-  bool get wakeActive => wakeEnabled && _wake.ready;
+  bool get wakeActive => wakeEnabled && _wake.ready && !parrot;
+
+  /// Nhiệm vụ chạy ngay trên máy: nhại giọng (không cần server AI).
+  bool get parrot => mission.local;
+
+  // ---- Chạm vào nhân vật ----
+  /// Lời nhân vật bật ra khi bị chạm ("Ouch!", "Hee hee!").
+  String reactionText = '';
+  PokeKind? reactionKind;
+  int reactionId = 0;
+  DateTime _lastPoke = DateTime.fromMillisecondsSinceEpoch(0);
+
+  // ---- Nhại giọng ----
+  final List<Int16List> _pre = [];
+  final List<Int16List> _rec = [];
+  bool _capturing = false;
+  int _loud = 0, _quiet = 0;
+  double _noise = 0.01;
   DeviceIdentity? identity;
   OtaClient? _ota;
   OtaResult? _otaResult;
@@ -137,12 +159,20 @@ class CapySession extends ChangeNotifier {
     wakeEnabled = we ?? true;
     wakePhraseId = wp ?? 'nana';
     if (wakeEnabled) await _wake.load(wakePhraseId);
-    await _prepareServer();
+    if (parrot) {
+      _set(CapyState.idle, CapyFace.chao);
+    } else {
+      await _prepareServer();
+    }
   }
 
   // ================= Gọi bằng giọng nói =================
 
   void _onPcmFrame(Int16List pcm) {
+    if (parrot) {
+      _parrotFeed(pcm);
+      return;
+    }
     if (!wakeActive || _waking) return;
     if (state != CapyState.idle && state != CapyState.oops) return;
     if (_wake.feed(pcm)) _onWake();
@@ -161,7 +191,7 @@ class CapySession extends ChangeNotifier {
 
   /// Bật mic để nghe câu gọi khi đang ở màn hình chờ.
   void _armWakeMic() {
-    if (!wakeActive) return;
+    if (!wakeActive && !parrot) return;
     _wake.clear();
     unawaited(_audio.startMic());
   }
@@ -186,6 +216,12 @@ class CapySession extends ChangeNotifier {
   /// Dùng sau khi đổi địa chỉ server hoặc đặt lại mã máy trong Cài đặt.
   Future<void> reconfigure() async {
     await endConversation();
+    if (parrot) {
+      _prepGen++; // dừng các vòng hỏi server đang chạy
+      activationCode = null;
+      _set(CapyState.idle, CapyFace.chao);
+      return;
+    }
     identity = await DeviceIdentity.load(mission.id);
     _ota = OtaClient(identity!);
     _otaResult = null;
@@ -211,6 +247,8 @@ class CapySession extends ChangeNotifier {
       return;
     }
     await reconfigure();
+    if (!parrot) return;
+    _armWakeMic();
   }
 
   /// Prompt gợi ý của nhiệm vụ hiện tại, đã điền tên nhân vật.
@@ -282,6 +320,10 @@ class CapySession extends ChangeNotifier {
 
   /// Bé bấm nút to giữa màn hình.
   Future<void> onMainButton() async {
+    if (parrot && state != CapyState.noMic) {
+      wake();
+      return;
+    }
     switch (state) {
       case CapyState.idle:
       case CapyState.oops:
@@ -663,6 +705,135 @@ class CapySession extends ChangeNotifier {
       notifyListeners();
     }
     _armSleep();
+  }
+
+  // ================= Chạm vào nhân vật =================
+
+  /// Bé chạm / vuốt / vuốt ve nhân vật ở màn hình chờ.
+  void poke(PokeKind kind) {
+    if (state != CapyState.idle && state != CapyState.oops) return;
+    if (_capturing) return;
+    final now = DateTime.now();
+    if (now.difference(_lastPoke) < const Duration(milliseconds: 220)) return;
+    _lastPoke = now;
+    if (sleeping) {
+      wake();
+      _react(PokeKind.wakeUp, CapyFace.ngacNhien, 'Yawn… Hi there!',
+          Sfx.yawn(), 1400);
+      return;
+    }
+    _armSleep();
+    switch (kind) {
+      case PokeKind.head:
+        _react(kind, CapyFace.ngacNhien, _pick(['Ouch!', 'Hey!', 'Oops!']),
+            Sfx.ouch(), 1000);
+        break;
+      case PokeKind.belly:
+        _react(kind, CapyFace.cuoiLon,
+            _pick(['Hee hee! That tickles!', 'Haha, stop!', 'Tickle tickle!']),
+            Sfx.giggle(), 1400);
+        break;
+      case PokeKind.feet:
+        _react(kind, CapyFace.vui, _pick(['Boing!', 'Jump!', 'Wheee!']),
+            Sfx.boing(), 1000);
+        break;
+      case PokeKind.pet:
+        _react(kind, CapyFace.vui, _pick(['I love you!', 'So nice!', 'Mmm…']),
+            Sfx.sparkle(), 1800);
+        break;
+      case PokeKind.swipeLeft:
+      case PokeKind.swipeRight:
+        _react(kind, CapyFace.ngacNhien, _pick(['Whoa!', 'Wow, dizzy!']),
+            Sfx.whoosh(), 1100);
+        break;
+      case PokeKind.combo:
+        _react(kind, CapyFace.anMung, _pick(['Yay!', 'Hooray!', 'Again!']),
+            Sfx.yay(), 1500);
+        break;
+      case PokeKind.wakeUp:
+        break;
+    }
+  }
+
+  static final _rng = math.Random();
+  String _pick(List<String> xs) => xs[_rng.nextInt(xs.length)];
+
+  void _react(PokeKind kind, CapyFace f, String text, Int16List sound, int ms) {
+    reactionKind = kind;
+    reactionText = text;
+    reactionId++;
+    _flash(f, Duration(milliseconds: ms));
+    unawaited(() async {
+      await _audio.stopPlayback();
+      await _audio.playPcm(sound);
+    }());
+  }
+
+  // ================= Nhại giọng =================
+
+  void _parrotFeed(Int16List pcm) {
+    if (state != CapyState.idle && state != CapyState.listening) return;
+    if (_audio.isPlaying) return; // không tự nghe lại tiếng của mình
+    final lvl = _audio.micLevel;
+    final th = math.max(AppConfig.parrotMinLevel, _noise * 3);
+    if (!_capturing) {
+      _pre.add(pcm);
+      if (_pre.length > 6) _pre.removeAt(0);
+      if (lvl > th) {
+        _loud++;
+      } else {
+        _loud = 0;
+        _noise = _noise * 0.95 + lvl * 0.05;
+      }
+      if (_loud >= 2) {
+        _capturing = true;
+        _quiet = 0;
+        _rec
+          ..clear()
+          ..addAll(_pre);
+        if (sleeping) wake();
+        _set(CapyState.listening, CapyFace.binhThuong);
+      }
+      return;
+    }
+    _rec.add(pcm);
+    if (lvl < th * 0.7) {
+      _quiet++;
+    } else {
+      _quiet = 0;
+    }
+    if (_quiet >= 12 || _rec.length >= 134) {
+      unawaited(_parrotPlay());
+    }
+  }
+
+  Future<void> _parrotPlay() async {
+    _capturing = false;
+    _loud = 0;
+    final keep = math.max(0, _rec.length - math.max(0, _quiet - 3));
+    final frames = _rec.sublist(0, keep);
+    _rec.clear();
+    _pre.clear();
+    final total = frames.fold<int>(0, (a, f) => a + f.length);
+    if (frames.length < 6) {
+      _set(CapyState.idle, CapyFace.chao);
+      return;
+    }
+    final all = Int16List(total);
+    var o = 0;
+    for (final f in frames) {
+      all.setAll(o, f);
+      o += f.length;
+    }
+    speechAccent = null;
+    burstFace = null;
+    _set(CapyState.speaking, CapyFace.noiMo);
+    await _audio.playPcm(Sfx.chipmunk(all, factor: AppConfig.parrotPitch));
+    await _audio.waitPlaybackDone();
+    await Future.delayed(const Duration(milliseconds: 300));
+    if (parrot && state == CapyState.speaking) {
+      _set(CapyState.idle, CapyFace.vui);
+    }
   }
 
   /// Capy đang mở miệng (giọng đang phát đủ to) – dùng để nhép miệng.

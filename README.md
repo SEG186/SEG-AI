@@ -99,6 +99,22 @@ Vào **Actions → Build Capy SEG → Run workflow** và tích **Build thêm b�
 - Thoát app: Cài đặt ẩn → **Thoát app**.
 - Nếu chạm vào màn cảm ứng mà con trỏ lại nhảy sang màn kia: vào *Control Panel → Tablet PC Settings → Setup…*, chọn *Touch input*, rồi làm theo hướng dẫn (bấm Enter ở màn không cảm ứng, chạm vào màn cảm ứng).
 
+## Chơi với nhân vật (kiểu Talking Tom)
+
+Ở màn hình chờ, bé có thể:
+
+| Thao tác | Nhân vật |
+|---|---|
+| Chạm vào đầu | Giật mình "Ouch!" |
+| Chạm vào bụng | Cười khúc khích, lắc người "Hee hee! That tickles!" |
+| Chạm vào chân / vuốt lên | Nhảy "Boing!" |
+| Giữ ngón tay (vuốt ve) | Vui, tim bay lên "I love you!" |
+| Vuốt ngang | Xoay vòng "Whoa!" |
+| Chạm nhanh 3 lần | Nhảy ăn mừng, pháo giấy "Yay!" |
+| Chạm khi đang ngủ | Ngáp, thức dậy |
+
+**Nhiệm vụ "Nhại giọng vui"**: bé nói gì, nhân vật nhại lại bằng giọng cao ngộ nghĩnh, có nhép miệng. Chạy ngay trên máy, không cần mạng hay xiaozhi.me.
+
 ---
 
 ## Cấu trúc code

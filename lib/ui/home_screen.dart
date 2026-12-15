@@ -23,10 +23,8 @@ class _HomeScreenState extends State<HomeScreen> {
   String get n => s.character.name;
 
   Widget _mascot({required CapyState state, required double size}) {
-    return GestureDetector(
-      onTap: s.wake,
-      child: CapyMascot(session: s, size: size),
-    );
+    // Nhân vật tự xử lý chạm, vuốt, vuốt ve (như Talking Tom).
+    return CapyMascot(session: s, size: size);
   }
 
 
@@ -218,6 +216,9 @@ class _HomeScreenState extends State<HomeScreen> {
           _childBubble(s.childText),
         ]);
       case CapyState.speaking:
+        if (s.parrot) {
+          return Column(children: [_pill('$n nhại lại nè!', CapyColors.orange)]);
+        }
         return Column(children: [
           _pill('$n đang nói', CapyColors.orange),
           const SizedBox(height: 10),
@@ -298,6 +299,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   _BtnSpec? _buttonFor(CapyState st) {
+    // Nhại giọng: không cần nút, bé cứ nói là nhân vật nhại lại.
+    if (s.parrot && st != CapyState.noMic) return null;
     switch (st) {
       case CapyState.idle:
         return const _BtnSpec('Bấm để nói', Icons.mic_rounded,
@@ -925,7 +928,9 @@ class _ChatPanelState extends State<_ChatPanel> {
       case CapyState.thinking:
         return '${s.character.name} đang nghĩ…';
       case CapyState.speaking:
-        return '${s.character.name} đang nói';
+        return s.parrot
+            ? '${s.character.name} nhại lại nè!'
+            : '${s.character.name} đang nói';
       case CapyState.connecting:
         return '${s.character.name} đang chuẩn bị…';
       case CapyState.oops:

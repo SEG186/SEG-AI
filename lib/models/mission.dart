@@ -18,6 +18,9 @@ class Mission {
   /// Prompt gợi ý để dán vào "Role Introduction" của agent trên xiaozhi.me.
   final String suggestedPrompt;
 
+  /// Chạy ngay trên máy, không cần server AI (vd. nhại giọng).
+  final bool local;
+
   const Mission({
     required this.id,
     required this.name,
@@ -25,6 +28,7 @@ class Mission {
     required this.icon,
     required this.idleHint,
     required this.suggestedPrompt,
+    this.local = false,
   });
 
   /// Tên agent nên đặt trên xiaozhi.me cho dễ nhận.
@@ -90,5 +94,14 @@ const List<Mission> kMissions = [
         'or topic, give opinions). After the student answers, give short feedback: one '
         'thing done well, one correction or better phrase, then ask a follow-up '
         'question. Speak only English. Keep each turn under 4 sentences.',
+  ),
+  Mission(
+    id: 'parrot',
+    name: 'Nhại giọng vui',
+    description: 'Bé nói gì, nhân vật nhại lại giọng ngộ nghĩnh (không cần mạng)',
+    icon: Icons.record_voice_over_rounded,
+    idleHint: 'Nói gì đi, {name} nhại lại cho nghe!',
+    suggestedPrompt: 'Chế độ này chạy ngay trên máy, không dùng AI trên xiaozhi.me.',
+    local: true,
   ),
 ];

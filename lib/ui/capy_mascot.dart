@@ -36,7 +36,9 @@ class _Confetti {
   final double spin;
   final Color color;
   double life = 1;
-  _Confetti(this.p, this.v, this.rot, this.spin, this.color);
+  final bool heart;
+  _Confetti(this.p, this.v, this.rot, this.spin, this.color,
+      {this.heart = false});
 }
 
 class _CapyMascotState extends State<CapyMascot>
@@ -63,12 +65,23 @@ class _CapyMascotState extends State<CapyMascot>
 
   final List<_Confetti> _confetti = [];
 
+  // Phản ứng khi bị chạm.
+  int _seenReaction = 0;
+  double _wiggle = 0; // lắc nhanh khi bị cù
+  double _spin = 0, _spinV = 0; // xoay lò xo khi bị vuốt
+  double _bubbleT = 99; // thời gian từ lúc hiện bong bóng chữ
+  String _bubble = '';
+
+  // Đếm chạm liên tiếp (3 lần nhanh = ăn mừng).
+  final List<double> _taps = [];
+
   CapySession get s => widget.session;
 
   @override
   void initState() {
     super.initState();
     _seenBurst = s.burstId;
+    _seenReaction = s.reactionId;
     _ticker = createTicker(_tick)..start();
   }
 
@@ -121,6 +134,44 @@ class _CapyMascotState extends State<CapyMascot>
       }
     }
     _squash = _approach(_squash, 0, 9, dt);
+
+    // Phản ứng khi bị chạm.
+    if (s.reactionId != _seenReaction) {
+      _seenReaction = s.reactionId;
+      _bubble = s.reactionText;
+      _bubbleT = 0;
+      switch (s.reactionKind) {
+        case PokeKind.head:
+          _squash = 0.12;
+          _spinV += 1.6 * (_rng.nextBool() ? 1 : -1);
+          break;
+        case PokeKind.belly:
+          _wiggle = 1;
+          break;
+        case PokeKind.feet:
+          _jumpV = -math.sqrt(2 * g * size * 0.07);
+          break;
+        case PokeKind.pet:
+          _spawnHearts(size);
+          break;
+        case PokeKind.swipeLeft:
+          _spinV -= 9;
+          break;
+        case PokeKind.swipeRight:
+          _spinV += 9;
+          break;
+        case PokeKind.wakeUp:
+          _jumpV = -math.sqrt(2 * g * size * 0.03);
+          break;
+        default:
+          break;
+      }
+    }
+    _bubbleT += dt;
+    _wiggle = _approach(_wiggle, 0, 2.2, dt);
+    // Lò xo xoay: kéo về 0, có giảm chấn.
+    _spinV += (-60 * _spin - 7 * _spinV) * dt;
+    _spin += _spinV * dt;
 
     // Nhún nhẹ ngẫu nhiên khi chờ (không ngủ).
     if (st == CapyState.idle && !s.sleeping && _t > _nextHopAt) {
@@ -185,7 +236,8 @@ class _CapyMascotState extends State<CapyMascot>
 
     // Pháo giấy rơi.
     for (final c in _confetti) {
-      c.v = Offset(c.v.dx * (1 - 0.8 * dt), c.v.dy + size * 1.4 * dt);
+      c.v = Offset(c.v.dx * (1 - 0.8 * dt),
+          c.heart ? c.v.dy * (1 - 1.2 * dt) : c.v.dy + size * 1.4 * dt);
       c.p += c.v * dt;
       c.rot += c.spin * dt;
       c.life -= dt / 1.8;
@@ -214,6 +266,50 @@ class _CapyMascotState extends State<CapyMascot>
         (_rng.nextDouble() - 0.5) * 12,
         colors[i % colors.length],
       ));
+    }
+  }
+
+  void _spawnHearts(double size) {
+    for (var i = 0; i < 10; i++) {
+      _confetti.add(_Confetti(
+        Offset(size * (0.35 + _rng.nextDouble() * 0.3), size * 0.4),
+        Offset((_rng.nextDouble() - 0.5) * size * 0.3,
+            -size * (0.5 + _rng.nextDouble() * 0.4)),
+        0,
+        0,
+        const Color(0xFFFF5C8A),
+        heart: true,
+      ));
+    }
+  }
+
+  // ---------------- Chạm ----------------
+
+  void _onTapUp(TapUpDetails d) {
+    final size = widget.size;
+    final y = d.localPosition.dy / size;
+    _taps.add(_t);
+    _taps.removeWhere((x) => _t - x > 1.2);
+    if (_taps.length >= 3) {
+      _taps.clear();
+      s.poke(PokeKind.combo);
+      return;
+    }
+    if (y < 0.45) {
+      s.poke(PokeKind.head);
+    } else if (y < 0.8) {
+      s.poke(PokeKind.belly);
+    } else {
+      s.poke(PokeKind.feet);
+    }
+  }
+
+  void _onPanEnd(DragEndDetails d) {
+    final v = d.velocity.pixelsPerSecond;
+    if (v.dx.abs() > 500 && v.dx.abs() > v.dy.abs()) {
+      s.poke(v.dx > 0 ? PokeKind.swipeRight : PokeKind.swipeLeft);
+    } else if (v.dy < -500) {
+      s.poke(PokeKind.feet);
     }
   }
 
@@ -277,7 +373,12 @@ class _CapyMascotState extends State<CapyMascot>
     final lift = (-_jumpY + -_dy).clamp(0.0, size); // độ cao so với mặt đất
     final shadowScale = (1 - lift / (size * 0.25)).clamp(0.5, 1.0);
 
-    return SizedBox(
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapUp: _onTapUp,
+      onLongPress: () => s.poke(PokeKind.pet),
+      onPanEnd: _onPanEnd,
+      child: SizedBox(
       width: size,
       height: size,
       child: Stack(
@@ -309,7 +410,7 @@ class _CapyMascotState extends State<CapyMascot>
               child: Transform(
                 alignment: Alignment.bottomCenter,
                 transform: Matrix4.identity()
-                  ..rotateZ(_rot)
+                  ..rotateZ(_rot + _spin + math.sin(_t * 38) * _wiggle * 0.06)
                   ..scale(_scaleX + _squash * 0.8, _scaleY - _squash, 1.0),
                 child: Align(
                   alignment: Alignment.bottomCenter,
@@ -347,8 +448,49 @@ class _CapyMascotState extends State<CapyMascot>
                 child: CustomPaint(painter: _ConfettiPainter(_confetti, size)),
               ),
             ),
+          if (_bubbleT < 1.6 && _bubble.isNotEmpty)
+            Positioned(
+              top: size * 0.02 - math.min(1.0, _bubbleT * 4) * size * 0.03,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Center(
+                  child: Opacity(
+                    opacity: (_bubbleT < 1.2
+                            ? math.min(1.0, _bubbleT * 6)
+                            : (1.6 - _bubbleT) / 0.4)
+                        .clamp(0.0, 1.0),
+                    child: Transform.scale(
+                      scale: 0.8 + 0.2 * math.min(1.0, _bubbleT * 6),
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                            horizontal: size * 0.04, vertical: size * 0.018),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(size * 0.05),
+                          boxShadow: const [
+                            BoxShadow(
+                                color: CapyColors.cardShadow,
+                                offset: Offset(0, 4)),
+                          ],
+                        ),
+                        child: Text(
+                          _bubble,
+                          style: TextStyle(
+                            fontSize: math.max(18.0, size * 0.055),
+                            fontWeight: FontWeight.w800,
+                            color: CapyColors.ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
+    ),
     );
   }
 }
@@ -364,6 +506,17 @@ class _ConfettiPainter extends CustomPainter {
     for (final c in items) {
       final paint = Paint()
         ..color = c.color.withValues(alpha: c.life.clamp(0.0, 1.0));
+      if (c.heart) {
+        final r = size * 0.025;
+        final path = Path()
+          ..moveTo(c.p.dx, c.p.dy + r * 0.9)
+          ..cubicTo(c.p.dx - r * 1.6, c.p.dy - r * 0.2, c.p.dx - r * 0.6,
+              c.p.dy - r * 1.4, c.p.dx, c.p.dy - r * 0.5)
+          ..cubicTo(c.p.dx + r * 0.6, c.p.dy - r * 1.4, c.p.dx + r * 1.6,
+              c.p.dy - r * 0.2, c.p.dx, c.p.dy + r * 0.9);
+        canvas.drawPath(path, paint);
+        continue;
+      }
       canvas.save();
       canvas.translate(c.p.dx, c.p.dy);
       canvas.rotate(c.rot);

@@ -18,6 +18,11 @@ class AppConfig {
   /// Bé không nói gì trong khoảng này thì Capy hiện "Chưa nghe rõ".
   static const Duration listenTimeout = Duration(seconds: 12);
 
+  /// Nhại giọng: âm lượng tối thiểu coi là bé đang nói, và độ cao giọng
+  /// khi nhại (1.5 = nhanh và cao hơn 1,5 lần, giống Talking Tom).
+  static const double parrotMinLevel = 0.02;
+  static const double parrotPitch = 1.5;
+
   /// Không ai dùng bao lâu thì Capy ngủ gật.
   static const Duration sleepAfter = Duration(minutes: 2);
 
