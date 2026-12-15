@@ -810,7 +810,7 @@ class CapySession extends ChangeNotifier {
   Future<void> _parrotPlay() async {
     _capturing = false;
     _loud = 0;
-    final keep = math.max(0, _rec.length - math.max(0, _quiet - 3));
+    final int keep = math.max<int>(0, _rec.length - math.max<int>(0, _quiet - 3));
     final frames = _rec.sublist(0, keep);
     _rec.clear();
     _pre.clear();
