@@ -78,6 +78,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _landscape(BoxConstraints box) {
+    // Điện thoại nằm ngang: màn thấp, dùng bố cục 3 cột cho khung chat cao hết cỡ.
+    if (box.maxHeight < 560) return _landscapeCompact(box);
     final mascot = math.min(box.maxHeight * 0.8, box.maxWidth * 0.44);
     // Màn hình ngang (PC, tablet nằm ngang): logo to ở góc trên trái,
     // nằm đè lên nền chứ không chiếm chỗ, để nhân vật vẫn to.
@@ -114,6 +116,63 @@ class _HomeScreenState extends State<HomeScreen> {
           top: 12,
           left: 28,
           right: 28,
+          child: _header(logoHeight: logoH),
+        ),
+      ],
+    );
+  }
+
+  /// Điện thoại nằm ngang: [nhân vật] [khung chat cao hết màn] [nút + chọn].
+  Widget _landscapeCompact(BoxConstraints box) {
+    final logoH = (box.maxHeight * 0.2).clamp(48.0, 90.0);
+    final mascot = math.min(box.maxHeight * 0.78, box.maxWidth * 0.3);
+    return Stack(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: 4,
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: _mascot(state: s.state, size: mascot),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 6,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: _ChatPanel(
+                      session: s, fallback: _topBlock(), compact: true),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 3,
+                child: Column(
+                  children: [
+                    // Chừa chỗ cho chữ "Trực tuyến" ở góc phải trên.
+                    SizedBox(height: logoH * 0.55),
+                    Expanded(
+                      child: Center(
+                        child: SingleChildScrollView(
+                          child: _bottomBlock(vertical: true),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        Positioned(
+          top: 8,
+          left: 16,
+          right: 16,
           child: _header(logoHeight: logoH),
         ),
       ],
@@ -265,7 +324,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ---------------- Phần nút phía dưới ----------------
 
-  Widget _bottomBlock() {
+  Widget _bottomBlock({bool vertical = false}) {
     final st = s.state;
     final children = <Widget>[];
 
@@ -293,7 +352,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (st == CapyState.idle || st == CapyState.activation) {
       children.add(const SizedBox(height: 16));
-      children.add(_selectors());
+      children.add(_selectors(vertical: vertical));
     }
     return Column(mainAxisSize: MainAxisSize.min, children: children);
   }
@@ -329,7 +388,24 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Widget _selectors() {
+  Widget _selectors({bool vertical = false}) {
+    if (vertical) {
+      return Column(mainAxisSize: MainAxisSize.min, children: [
+        _SelectorChip(
+          icon: Icons.face_retouching_natural_rounded,
+          label: 'Nhân vật',
+          value: s.character.name,
+          onTap: () => _pickCharacter(),
+        ),
+        const SizedBox(height: 8),
+        _SelectorChip(
+          icon: s.mission.icon,
+          label: 'Nhiệm vụ',
+          value: s.mission.name,
+          onTap: () => _pickMission(),
+        ),
+      ]);
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -886,7 +962,11 @@ class _ChatPanel extends StatefulWidget {
   /// Nội dung hiện khi chưa có lời nào (lời chào, kích hoạt, mất mạng…).
   final Widget fallback;
 
-  const _ChatPanel({required this.session, required this.fallback});
+  /// Màn thấp (điện thoại nằm ngang): chữ và khoảng cách nhỏ lại.
+  final bool compact;
+
+  const _ChatPanel(
+      {required this.session, required this.fallback, this.compact = false});
 
   @override
   State<_ChatPanel> createState() => _ChatPanelState();
@@ -1005,7 +1085,7 @@ class _ChatPanelState extends State<_ChatPanel> {
       child: Column(children: [
         if (pill != null)
           Padding(
-            padding: const EdgeInsets.only(top: 16, bottom: 4),
+            padding: EdgeInsets.only(top: widget.compact ? 10 : 16, bottom: 4),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 250),
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
@@ -1014,9 +1094,9 @@ class _ChatPanelState extends State<_ChatPanel> {
                 borderRadius: BorderRadius.circular(999),
               ),
               child: Text(pill,
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: Colors.white,
-                      fontSize: 18,
+                      fontSize: widget.compact ? 14 : 18,
                       fontWeight: FontWeight.w800)),
             ),
           ),
@@ -1032,7 +1112,9 @@ class _ChatPanelState extends State<_ChatPanel> {
             blendMode: BlendMode.dstIn,
             child: ListView(
               controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(24, 60, 24, 24),
+              padding: widget.compact
+                  ? const EdgeInsets.fromLTRB(14, 24, 14, 14)
+                  : const EdgeInsets.fromLTRB(24, 60, 24, 24),
               children: items,
             ),
           ),
@@ -1081,7 +1163,9 @@ class _ChatPanelState extends State<_ChatPanel> {
             const SizedBox(height: 2),
             Text(text,
                 style: TextStyle(
-                    fontSize: placeholder ? 22 : 27,
+                    fontSize: widget.compact
+                        ? (placeholder ? 16 : 19)
+                        : (placeholder ? 22 : 27),
                     height: 1.3,
                     fontWeight: placeholder ? FontWeight.w500 : FontWeight.w700,
                     color: child ? const Color(0xFF1F3B2A) : CapyColors.ink)),
