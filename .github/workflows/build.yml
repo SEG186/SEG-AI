@@ -127,7 +127,6 @@ jobs:
 
   ios:
     name: iOS (chưa ký)
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_ios }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -139,12 +138,29 @@ jobs:
       - run: flutter pub get
       - run: cd ios && (pod install || pod install --repo-update)
       - run: flutter build ios --release --no-codesign
+      - name: Ký giả (ldid) cho iPad jailbreak
+        run: |
+          brew install ldid
+          cd build/ios/iphoneos
+          cat > ent.plist <<'PL'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>application-identifier</key><string>vn.seg.capy</string>
+            <key>get-task-allow</key><true/>
+          </dict></plist>
+          PL
+          for f in Runner.app/Frameworks/*.framework; do
+            n=$(basename "$f" .framework); ldid -S "$f/$n" || true
+          done
+          for f in Runner.app/Frameworks/*.dylib; do [ -f "$f" ] && ldid -S "$f" || true; done
+          ldid -Sent.plist Runner.app/Runner
       - name: Đóng gói IPA
         run: |
           cd build/ios/iphoneos
           mkdir -p Payload && cp -r Runner.app Payload/
-          zip -r SEG-AI-unsigned.ipa Payload/
+          zip -qr SEG-AI-ios.ipa Payload/
       - uses: actions/upload-artifact@v4
         with:
-          name: SEG-AI-ios-unsigned
-          path: build/ios/iphoneos/SEG-AI-unsigned.ipa
+          name: SEG-AI-ios
+          path: build/ios/iphoneos/SEG-AI-ios.ipa
