@@ -125,7 +125,11 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Điện thoại nằm ngang: [nhân vật] [khung chat cao hết màn] [nút + chọn].
   Widget _landscapeCompact(BoxConstraints box) {
     final logoH = (box.maxHeight * 0.2).clamp(48.0, 90.0);
-    final mascot = math.min(box.maxHeight * 0.78, box.maxWidth * 0.3);
+    // Cột nhân vật chiếm 5/14 bề ngang. Ảnh nhân vật có viền trong suốt hai bên
+    // nên cho khung vuông rộng hơn cột một chút (tràn vào khoảng trống) để
+    // nhân vật to, gần cao hết màn hình.
+    final colW = (box.maxWidth - 32 - 24) * 5 / 14;
+    final mascot = math.min(box.maxHeight * 0.98, colW * 1.3);
     return Stack(
       children: [
         Padding(
@@ -134,8 +138,12 @@ class _HomeScreenState extends State<HomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(
-                flex: 4,
-                child: Align(
+                flex: 5,
+                child: OverflowBox(
+                  minWidth: 0,
+                  minHeight: 0,
+                  maxWidth: mascot,
+                  maxHeight: mascot,
                   alignment: Alignment.bottomCenter,
                   child: _mascot(state: s.state, size: mascot),
                 ),

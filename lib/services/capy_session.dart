@@ -361,7 +361,7 @@ class CapySession extends ChangeNotifier {
       _set(CapyState.connecting, CapyFace.binhThuong);
       final ok = await _connect();
       if (!ok) {
-        errorText = 'Capy mất kết nối mạng';
+        errorText = '${character.name} mất kết nối mạng';
         _set(CapyState.offline, CapyFace.loLang);
         // Hỏi lại OTA (có thể token đã hết hạn); xong sẽ tự về màn hình chờ.
         _otaResult = null;

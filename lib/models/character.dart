@@ -95,7 +95,7 @@ class Character {
 const List<Character> kCharacters = [
   Character(
     id: 'capy3d',
-    name: 'Capy',
+    name: 'Nana',
     ext: 'webp',
     faces: {...CapyFace.values},
   ),
