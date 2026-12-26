@@ -128,6 +128,7 @@ jobs:
   ios:
     name: iOS (chưa ký)
     runs-on: macos-15-intel
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -139,8 +140,11 @@ jobs:
       - run: cd ios && (pod install || pod install --repo-update)
       - run: flutter build ios --release --no-codesign
       - name: Ký giả (ldid) cho iPad jailbreak
+        timeout-minutes: 5
         run: |
-          brew install ldid
+          curl -fsSL -o /usr/local/bin/ldid https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_macosx_x86_64
+          chmod +x /usr/local/bin/ldid
+          ldid 2>&1 | head -2 || true
           cd build/ios/iphoneos
           cat > ent.plist <<'PL'
           <?xml version="1.0" encoding="UTF-8"?>
