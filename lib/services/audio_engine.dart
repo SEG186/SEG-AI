@@ -81,6 +81,14 @@ class AudioEngine {
     final mic = await Permission.microphone.request();
     if (!mic.isGranted) return false;
 
+    await _configureSession();
+    return true;
+  }
+
+  /// Phiên âm thanh: vừa phát vừa thu. Trên iOS, trình phát PCM có thể đổi
+  /// phiên sang chỉ-phát sau khi AI nói, làm micro câm — nên gọi lại trước
+  /// mỗi lần bật micro.
+  Future<void> _configureSession() async {
     final session = await AudioSession.instance;
     await session.configure(AudioSessionConfiguration(
       avAudioSessionCategory: AVAudioSessionCategory.playAndRecord,
@@ -98,7 +106,6 @@ class AudioEngine {
     if (Platform.isIOS) {
       await session.setActive(true);
     }
-    return true;
   }
 
   // ---------------- Micro ----------------
@@ -106,17 +113,28 @@ class AudioEngine {
   Future<void> startMic() async {
     if (_recording) return;
     _pending.clear();
-    final stream = await _recorder.startStream(const RecordConfig(
+    // iOS: bật lại phiên thu âm (trình phát có thể đã chuyển sang chỉ-phát).
+    // Bỏ xử lý giọng nói của AVAudioEngine: trên iPad đời cũ nó làm micro
+    // rất nhỏ hoặc câm; app nói/nghe luân phiên nên không cần khử vọng.
+    final ios = Platform.isIOS;
+    if (ios) {
+      try {
+        await _configureSession();
+      } catch (e) {
+        debugPrint('Phiên âm thanh lỗi: $e');
+      }
+    }
+    final stream = await _recorder.startStream(RecordConfig(
       encoder: AudioEncoder.pcm16bits,
       sampleRate: AppConfig.sampleRate,
       numChannels: AppConfig.channels,
-      echoCancel: true,
-      noiseSuppress: true,
-      autoGain: true,
-      androidConfig: AndroidRecordConfig(
+      echoCancel: !ios,
+      noiseSuppress: !ios,
+      autoGain: !ios,
+      androidConfig: const AndroidRecordConfig(
         audioSource: AndroidAudioSource.voiceCommunication,
       ),
-      iosConfig: IosRecordConfig(manageAudioSession: false),
+      iosConfig: const IosRecordConfig(manageAudioSession: false),
     ));
     _recording = true;
     _micSub = stream.listen(_onPcm, onError: (e) {
