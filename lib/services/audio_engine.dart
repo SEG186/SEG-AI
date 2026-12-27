@@ -95,7 +95,12 @@ class AudioEngine {
       avAudioSessionCategoryOptions:
           AVAudioSessionCategoryOptions.defaultToSpeaker |
               AVAudioSessionCategoryOptions.allowBluetooth,
-      avAudioSessionMode: AVAudioSessionMode.voiceChat,
+      // iOS: chế độ quay video → dùng micro cạnh camera sau (giống app
+      // Camera). Micro đàm thoại ở cạnh trên của vài iPad cũ bị yếu/hỏng,
+      // và app nói-nghe luân phiên nên không cần khử vọng của voiceChat.
+      avAudioSessionMode: Platform.isIOS
+          ? AVAudioSessionMode.videoRecording
+          : AVAudioSessionMode.voiceChat,
       androidAudioAttributes: const AndroidAudioAttributes(
         contentType: AndroidAudioContentType.speech,
         usage: AndroidAudioUsage.voiceCommunication,
