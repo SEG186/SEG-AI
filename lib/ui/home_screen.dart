@@ -80,7 +80,9 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _landscape(BoxConstraints box) {
     // Điện thoại nằm ngang: màn thấp, dùng bố cục 3 cột cho khung chat cao hết cỡ.
     if (box.maxHeight < 560) return _landscapeCompact(box);
-    final mascot = math.min(box.maxHeight * 0.8, box.maxWidth * 0.44);
+    // iPad (4:3) và PC: cột nhân vật rộng hơn (11/20). Ảnh có viền trong suốt
+    // nên khung vuông được tràn ra ngoài cột một chút để nhân vật to hơn.
+    final mascot = math.min(box.maxHeight * 0.88, box.maxWidth * 0.56);
     // Màn hình ngang (PC, tablet nằm ngang): logo to ở góc trên trái,
     // nằm đè lên nền chứ không chiếm chỗ, để nhân vật vẫn to.
     final logoH = (box.maxHeight * 0.22).clamp(76.0, 360.0);
@@ -91,13 +93,19 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Row(
             children: [
               Expanded(
-                child: Align(
+                flex: 11,
+                child: OverflowBox(
+                  minWidth: 0,
+                  minHeight: 0,
+                  maxWidth: mascot,
+                  maxHeight: mascot,
                   alignment: Alignment.bottomCenter,
                   child: _mascot(state: s.state, size: mascot),
                 ),
               ),
               const SizedBox(width: 24),
               Expanded(
+                flex: 9,
                 child: Padding(
                   padding: const EdgeInsets.only(top: 48),
                   child: Column(
