@@ -1,0 +1,47 @@
+# Build bản iOS (file .ipa ký giả, cài bằng Sideloadly hoặc AppSync) trên Codemagic.
+# Dùng khi máy Mac của GitHub Actions quá tải.
+# Không tự chạy mỗi lần push để tiết kiệm phút miễn phí (500 phút/tháng):
+# vào codemagic.io → app SEG-AI → Start new build → chọn workflow "iOS (chưa ký)".
+
+workflows:
+  ios-unsigned:
+    name: iOS (chưa ký)
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      flutter: 3.29.2
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Lấy thư viện
+        script: flutter pub get
+      - name: Cài CocoaPods
+        script: cd ios && (pod install || pod install --repo-update)
+      - name: Build iOS (không ký)
+        script: flutter build ios --release --no-codesign
+      - name: Ký giả (ldid) và đóng gói IPA
+        script: |
+          set -e
+          mkdir -p "$HOME/bin"
+          curl -fsSL -o "$HOME/bin/ldid" https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_macosx_arm64
+          chmod +x "$HOME/bin/ldid"
+          LDID="$HOME/bin/ldid"
+          cd build/ios/iphoneos
+          cat > ent.plist <<'PL'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>application-identifier</key><string>vn.seg.capy</string>
+            <key>get-task-allow</key><true/>
+          </dict></plist>
+          PL
+          for f in Runner.app/Frameworks/*.framework; do
+            n=$(basename "$f" .framework); "$LDID" -S "$f/$n" || true
+          done
+          for f in Runner.app/Frameworks/*.dylib; do [ -f "$f" ] && "$LDID" -S "$f" || true; done
+          "$LDID" -Sent.plist Runner.app/Runner
+          rm -rf Payload && mkdir -p Payload && cp -r Runner.app Payload/
+          zip -qr SEG-AI-ios.ipa Payload/
+          ls -la SEG-AI-ios.ipa
+    artifacts:
+      - build/ios/iphoneos/SEG-AI-ios.ipa
