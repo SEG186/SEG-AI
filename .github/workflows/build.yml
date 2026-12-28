@@ -173,7 +173,7 @@ jobs:
     name: iOS dự phòng (máy Mac khác)
     needs: ios
     if: ${{ always() && needs.ios.result != 'success' }}
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
