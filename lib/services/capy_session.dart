@@ -11,6 +11,7 @@ import '../models/character.dart';
 import '../models/mission.dart';
 import 'audio_engine.dart';
 import 'device_identity.dart';
+import 'music_library.dart';
 import 'ota_client.dart';
 import 'sfx.dart';
 import 'wake_word.dart';
@@ -133,6 +134,13 @@ class CapySession extends ChangeNotifier {
   int _ttsGeneration = 0;
   int _prepGen = 0;
 
+  /// Nhạc trên NAS, phát khi AI gọi công cụ self.music.play.
+  final MusicLibrary music = MusicLibrary();
+  Track? _pendingTrack;
+  Timer? _pendingTimer;
+  bool get playingMusic => music.playing;
+  String? get musicTitle => music.nowPlaying?.title;
+
   // ================= Khởi động & kích hoạt =================
 
   Future<void> start() async {
@@ -146,6 +154,13 @@ class CapySession extends ChangeNotifier {
         orElse: () => kMissions.first);
     identity = await DeviceIdentity.load(mission.id);
     _ota = OtaClient(identity!);
+    await music.load();
+    music.onStopped = () {
+      if (_disposed) return;
+      if (state == CapyState.idle) face = CapyFace.chao;
+      _armSleep();
+      notifyListeners();
+    };
     final micOk = await _audio.init();
     if (!micOk) {
       _set(CapyState.noMic, CapyFace.loLang);
@@ -357,6 +372,10 @@ class CapySession extends ChangeNotifier {
 
   Future<void> _beginConversation({bool fromWake = false}) async {
     _oopsTimer?.cancel();
+    // Bé gọi / bấm nút khi đang mở nhạc: tắt nhạc để nói chuyện.
+    _pendingTrack = null;
+    _pendingTimer?.cancel();
+    if (music.playing) await music.stop();
     if (_ws == null) {
       _set(CapyState.connecting, CapyFace.binhThuong);
       final ok = await _connect();
@@ -406,6 +425,8 @@ class CapySession extends ChangeNotifier {
         'type': 'hello',
         'version': 1,
         'transport': 'websocket',
+        // Báo server là app có công cụ riêng (MCP): phát nhạc từ NAS.
+        'features': {'mcp': true},
         'audio_params': {
           'format': 'opus',
           'sample_rate': AppConfig.sampleRate,
@@ -520,7 +541,179 @@ class CapySession extends ChangeNotifier {
       case 'tts':
         _onTts(data);
         break;
+      case 'mcp':
+        final payload = data['payload'];
+        if (payload is Map) {
+          unawaited(_onMcp(Map<String, dynamic>.from(payload)));
+        }
+        break;
     }
+  }
+
+  // ================= Công cụ cho AI (MCP): phát nhạc =================
+
+  static const _tools = [
+    {
+      'name': 'self.music.play',
+      'description':
+          'Play a song from the English center music library (on the NAS). '
+              'Use this whenever the user asks to play, listen to or sing a song, '
+              'nursery rhyme or music. Argument "query": the song title or key '
+              'words exactly as the user said (any language). Use an empty query '
+              'for a random song. The music starts right after you finish '
+              'speaking, so only say one short sentence like "OK, here it is!".',
+      'inputSchema': {
+        'type': 'object',
+        'properties': {
+          'query': {
+            'type': 'string',
+            'description': 'Song title or keywords, empty for random',
+          },
+        },
+      },
+    },
+    {
+      'name': 'self.music.list',
+      'description':
+          'List some song titles available in the music library, to suggest '
+              'songs to the user.',
+      'inputSchema': {'type': 'object', 'properties': {}},
+    },
+    {
+      'name': 'self.music.stop',
+      'description': 'Stop the music that is playing.',
+      'inputSchema': {'type': 'object', 'properties': {}},
+    },
+  ];
+
+  Future<void> _onMcp(Map<String, dynamic> req) async {
+    final id = req['id'];
+    final method = (req['method'] ?? '').toString();
+    if (id == null || method.startsWith('notifications/')) return;
+    final params = req['params'] is Map
+        ? Map<String, dynamic>.from(req['params'] as Map)
+        : <String, dynamic>{};
+
+    void reply(Map<String, dynamic> result) => _sendJson({
+          'session_id': _sessionId,
+          'type': 'mcp',
+          'payload': {'jsonrpc': '2.0', 'id': id, 'result': result},
+        });
+    void fail(int code, String message) => _sendJson({
+          'session_id': _sessionId,
+          'type': 'mcp',
+          'payload': {
+            'jsonrpc': '2.0',
+            'id': id,
+            'error': {'code': code, 'message': message},
+          },
+        });
+    Map<String, dynamic> text(String t, {bool error = false}) => {
+          'content': [
+            {'type': 'text', 'text': t},
+          ],
+          'isError': error,
+        };
+
+    switch (method) {
+      case 'initialize':
+        reply({
+          'protocolVersion': '2024-11-05',
+          'capabilities': {'tools': {}},
+          'serverInfo': {'name': 'SEG AI', 'version': AppConfig.appVersion},
+        });
+        return;
+      case 'tools/list':
+        reply({'tools': music.configured ? _tools : <Map>[]});
+        return;
+      case 'tools/call':
+        break;
+      default:
+        fail(-32601, 'Method not implemented: $method');
+        return;
+    }
+
+    final name = (params['name'] ?? '').toString();
+    final args = params['arguments'] is Map
+        ? Map<String, dynamic>.from(params['arguments'] as Map)
+        : <String, dynamic>{};
+    if (!music.configured) {
+      reply(text('The music library is not set up on this device.',
+          error: true));
+      return;
+    }
+    switch (name) {
+      case 'self.music.play':
+        await music.ensureScanned();
+        if (music.tracks.isEmpty) {
+          reply(text('The music library is empty or cannot be reached: '
+              '${music.status}'));
+          return;
+        }
+        final q = (args['query'] ?? '').toString();
+        final t = music.find(q);
+        if (t == null) {
+          reply(text('No song matching "$q". Some available songs: '
+              '${music.sample(25).join('; ')}. Ask the user to choose one.'));
+          return;
+        }
+        _queueTrack(t);
+        reply(text('Found "${t.title}". It will start playing as soon as you '
+            'finish speaking. Say one short sentence only.'));
+        return;
+      case 'self.music.list':
+        await music.ensureScanned();
+        reply(text(music.tracks.isEmpty
+            ? 'No songs available: ${music.status}'
+            : 'Songs (${music.tracks.length} total): '
+                '${music.sample(40).join('; ')}'));
+        return;
+      case 'self.music.stop':
+        _pendingTrack = null;
+        await music.stop();
+        reply(text('Music stopped.'));
+        return;
+      default:
+        fail(-32602, 'Unknown tool: $name');
+    }
+  }
+
+  /// Chờ AI nói xong câu ngắn rồi mới mở nhạc.
+  void _queueTrack(Track t) {
+    _pendingTrack = t;
+    _pendingTimer?.cancel();
+    // Phòng khi AI không nói gì sau khi gọi công cụ.
+    _pendingTimer = Timer(const Duration(seconds: 6), () {
+      if (_pendingTrack != null &&
+          state != CapyState.speaking &&
+          state != CapyState.thinking) {
+        unawaited(_startPendingMusic());
+      }
+    });
+  }
+
+  Future<void> _startPendingMusic() async {
+    final t = _pendingTrack;
+    if (t == null) return;
+    _pendingTrack = null;
+    _pendingTimer?.cancel();
+    await endConversation(); // đóng kết nối, về màn hình chờ
+    try {
+      await music.play(t);
+      face = CapyFace.vui;
+      sleeping = false;
+      _sleepTimer?.cancel();
+      _armWakeMic(); // vẫn gọi "Hi Nana" được để tắt nhạc
+    } catch (e) {
+      errorText = 'Không mở được bài "${t.title}"';
+    }
+    notifyListeners();
+  }
+
+  /// Tắt nhạc (bấm nút, chạm nhân vật).
+  Future<void> stopMusic() async {
+    _pendingTrack = null;
+    await music.stop();
   }
 
   void _onTts(Map<String, dynamic> data) {
@@ -566,6 +759,10 @@ class CapySession extends ChangeNotifier {
     await _audio.waitPlaybackDone();
     if (generation != _ttsGeneration) return; // bé đã bấm ngắt
     if (state != CapyState.speaking) return;
+    if (_pendingTrack != null) {
+      await _startPendingMusic();
+      return;
+    }
     if (_ws == null) {
       await endConversation();
       return;
@@ -690,6 +887,7 @@ class CapySession extends ChangeNotifier {
     _sleepTimer?.cancel();
     _sleepTimer = Timer(AppConfig.sleepAfter, () {
       if (state != CapyState.idle || _disposed) return;
+      if (music.playing) return;
       sleeping = true;
       face = CapyFace.ngu;
       notifyListeners();
@@ -716,6 +914,12 @@ class CapySession extends ChangeNotifier {
     final now = DateTime.now();
     if (now.difference(_lastPoke) < const Duration(milliseconds: 220)) return;
     _lastPoke = now;
+    if (music.playing && kind != PokeKind.pet) {
+      // Chạm vào nhân vật khi đang mở nhạc: tắt nhạc.
+      unawaited(stopMusic());
+      _react(kind, CapyFace.ngacNhien, 'Music off!', Sfx.boing(), 1000);
+      return;
+    }
     if (sleeping) {
       wake();
       _react(PokeKind.wakeUp, CapyFace.ngacNhien, 'Yawn… Hi there!',
@@ -846,7 +1050,9 @@ class CapySession extends ChangeNotifier {
     _oopsTimer?.cancel();
     _sleepTimer?.cancel();
     _flashTimer?.cancel();
+    _pendingTimer?.cancel();
     _micSub?.cancel();
+    music.dispose();
     _closeWs();
     _audio.dispose();
     _wake.dispose();

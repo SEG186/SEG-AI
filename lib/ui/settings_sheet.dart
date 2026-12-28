@@ -171,6 +171,8 @@ Future<void> showSettingsSheet(BuildContext context, CapySession s) {
             ]),
           ),
           const SizedBox(height: 12),
+          _MusicSection(session: s),
+          const SizedBox(height: 12),
           TextField(
             controller: otaCtrl,
             decoration: const InputDecoration(
@@ -250,6 +252,134 @@ Widget _row(String k, String v) => Padding(
                     color: CapyColors.ink))),
       ]),
     );
+
+/// Thư mục nhạc trên NAS để AI mở nhạc theo yêu cầu.
+class _MusicSection extends StatefulWidget {
+  final CapySession session;
+  const _MusicSection({required this.session});
+
+  @override
+  State<_MusicSection> createState() => _MusicSectionState();
+}
+
+class _MusicSectionState extends State<_MusicSection> {
+  late final TextEditingController _src;
+  late final TextEditingController _user;
+  late final TextEditingController _pass;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final m = widget.session.music;
+    _src = TextEditingController(text: m.source);
+    _user = TextEditingController(text: m.user);
+    _pass = TextEditingController(text: m.pass);
+  }
+
+  @override
+  void dispose() {
+    _src.dispose();
+    _user.dispose();
+    _pass.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveAndScan() async {
+    setState(() => _busy = true);
+    final m = widget.session.music;
+    await m.save(_src.text, _user.text, _pass.text);
+    await m.scan();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.session.music;
+    final isWin = WindowsKiosk.supported;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: CapyColors.background,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Nhạc từ NAS (bé nói "Play Baby Shark")',
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+        const SizedBox(height: 4),
+        Text(
+          isWin
+              ? 'Máy tính: dán thư mục mạng, vd. \\\\192.168.1.50\\music. '
+                  'Hoặc WebDAV: http://192.168.1.50:5005/music'
+              : 'Điện thoại / iPad: dùng WebDAV của NAS, '
+                  'vd. http://192.168.1.50:5005/music',
+          style: const TextStyle(fontSize: 13, color: CapyColors.inkSoft),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _src,
+          decoration: const InputDecoration(
+            labelText: 'Thư mục nhạc',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _user,
+              decoration: const InputDecoration(
+                labelText: 'Tài khoản NAS (WebDAV)',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _pass,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Mật khẩu',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: CapyColors.green),
+              onPressed: _busy ? null : _saveAndScan,
+              child: Text(_busy ? 'Đang quét…' : 'Lưu và quét nhạc'),
+            ),
+            if (m.playing)
+              OutlinedButton(
+                onPressed: () async {
+                  await widget.session.stopMusic();
+                  if (mounted) setState(() {});
+                },
+                child: const Text('Tắt nhạc'),
+              ),
+            Text(m.status,
+                style: const TextStyle(fontSize: 13, color: CapyColors.inkSoft)),
+          ],
+        ),
+        const Text(
+          'Sau khi lưu, bấm nói chuyện lại để AI nhận lệnh mở nhạc.',
+          style: TextStyle(fontSize: 12, color: CapyColors.inkSoft),
+        ),
+      ]),
+    );
+  }
+}
 
 /// Cài đặt cho máy tính Windows 2 màn hình.
 class _WindowsKioskSection extends StatefulWidget {

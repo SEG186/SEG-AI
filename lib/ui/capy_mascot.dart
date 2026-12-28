@@ -216,7 +216,17 @@ class _CapyMascotState extends State<CapyMascot>
         tRot = math.sin(_t * 2) * 0.02;
         break;
       default:
-        if (s.sleeping) {
+        if (s.playingMusic) {
+          // Nhảy theo nhạc: nhún ~2 nhịp/giây, lắc người qua lại.
+          const bpm = 112.0;
+          final beat = _t * bpm / 60;
+          final bounce = math.pow(math.sin(beat * math.pi).abs(), 2).toDouble();
+          tDy = -bounce * size * 0.03;
+          tSY = 1 - (1 - bounce) * 0.03;
+          tSX = 1 + (1 - bounce) * 0.02;
+          tRot = math.sin(beat * math.pi / 2) * 0.08;
+          tLean = math.sin(beat * math.pi / 4) * 0.04;
+        } else if (s.sleeping) {
           final b = math.sin(_t * 2 * math.pi / 4.5);
           tSY = 1 + b * 0.018;
           tSX = 1 - b * 0.008;

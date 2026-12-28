@@ -260,6 +260,17 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ]);
       case CapyState.idle:
+        if (s.playingMusic) {
+          return Column(children: [
+            _pill('♪ $n đang mở nhạc ♪', CapyColors.orange),
+            const SizedBox(height: 10),
+            _card(
+              title: s.musicTitle ?? '',
+              sub: 'Chạm vào $n để tắt nhạc'
+                  '${s.wakeActive ? ', hoặc gọi “${s.wakeLabel}” để nói chuyện' : ''}.',
+            ),
+          ]);
+        }
         if (s.sleeping) {
           return _card(
             title: '$n đang ngủ… Zzz',
