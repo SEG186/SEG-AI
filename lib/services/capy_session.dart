@@ -497,6 +497,7 @@ class CapySession extends ChangeNotifier {
     _oopsTimer?.cancel();
     _cueTimer?.cancel();
     cueCard = null;
+    _cueListening = false;
     _ttsGeneration++;
     await _audio.stopMic();
     await _audio.stopPlayback();
@@ -838,14 +839,35 @@ class CapySession extends ChangeNotifier {
 
   // ---------------- Thẻ đề: chuẩn bị → nói → gửi bài ----------------
 
-  void _startCuePrep() {
+  bool _cueListening = false;
+
+  /// Bắt đầu nghe ở chế độ "manual" và gửi tiếng liên tục: giữ kết nối sống
+  /// (server tự ngắt nếu im quá lâu) và không bị cắt khi học viên ngừng nghĩ.
+  Future<void> _startCueListening() async {
+    if (_cueListening || _ws == null) return;
+    _cueListening = true;
+    _sendJson({
+      'session_id': _sessionId,
+      'type': 'listen',
+      'state': 'start',
+      'mode': 'manual',
+    });
+    await _audio.startMic();
+    _audio.sendToServer = true;
+    _listenTimer?.cancel();
+  }
+
+  Future<void> _startCuePrep() async {
     final c = cueCard;
     if (c == null) return;
     c.phase = CuePhase.prep;
     c.endsAt = DateTime.now().add(Duration(seconds: c.prepSeconds));
+    childText = '';
+    capyText = '';
     _set(CapyState.thinking, CapyFace.suyNghi);
     _cueTimer?.cancel();
     _cueTimer = Timer(Duration(seconds: c.prepSeconds), startCueTalk);
+    await _startCueListening();
   }
 
   /// Hết giờ chuẩn bị, hoặc học viên bấm "Bắt đầu nói".
@@ -857,16 +879,7 @@ class CapySession extends ChangeNotifier {
     c.endsAt = DateTime.now().add(Duration(seconds: c.talkSeconds));
     childText = '';
     capyText = '';
-    // Chế độ "manual": server không tự cắt khi học viên ngừng một chút.
-    _sendJson({
-      'session_id': _sessionId,
-      'type': 'listen',
-      'state': 'start',
-      'mode': 'manual',
-    });
-    await _audio.startMic();
-    _audio.sendToServer = true;
-    _listenTimer?.cancel();
+    await _startCueListening();
     _set(CapyState.listening, CapyFace.binhThuong);
     _cueTimer = Timer(Duration(seconds: c.talkSeconds), finishCueTalk);
   }
@@ -877,10 +890,11 @@ class CapySession extends ChangeNotifier {
     if (c == null) return;
     _cueTimer?.cancel();
     cueCard = null;
-    if (c.phase != CuePhase.talk) {
+    if (!_cueListening) {
       notifyListeners();
       return;
     }
+    _cueListening = false;
     await _audio.stopMic();
     _sendJson({'session_id': _sessionId, 'type': 'listen', 'state': 'stop'});
     _set(CapyState.thinking, CapyFace.suyNghi);
@@ -888,7 +902,7 @@ class CapySession extends ChangeNotifier {
 
   /// Bỏ thẻ đề (bấm Huỷ).
   Future<void> cancelCue() async {
-    if (cueCard?.phase == CuePhase.talk) {
+    if (_cueListening) {
       await finishCueTalk();
       return;
     }
@@ -991,7 +1005,7 @@ class CapySession extends ChangeNotifier {
       return;
     }
     if (cueCard != null && cueCard!.phase == CuePhase.reading && _ws != null) {
-      _startCuePrep();
+      unawaited(_startCuePrep());
       return;
     }
     if (_ws == null) {

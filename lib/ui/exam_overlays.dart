@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
@@ -55,117 +56,149 @@ class _CueCardOverlayState extends State<CueCardOverlay> {
 
     return _Dim(
       child: LayoutBuilder(builder: (context, box) {
-        final big = box.maxWidth > 700;
-        return Container(
-          constraints: const BoxConstraints(maxWidth: 820),
-          margin: const EdgeInsets.all(20),
-          padding: EdgeInsets.all(big ? 32 : 20),
-          decoration: _cardDeco(),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(children: [
-                  const Icon(Icons.style_rounded, color: CapyColors.orange),
-                  const SizedBox(width: 8),
-                  Text('Speaking task card',
-                      style: TextStyle(
-                          fontSize: big ? 18 : 15,
-                          fontWeight: FontWeight.w700,
-                          color: CapyColors.inkSoft)),
-                ]),
-                const SizedBox(height: 12),
-                Text(c.topic,
-                    style: TextStyle(
-                        fontSize: big ? 34 : 24,
-                        height: 1.15,
-                        fontWeight: FontWeight.w800,
-                        color: CapyColors.ink)),
-                if (c.points.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Text('You should say:',
-                      style: TextStyle(
-                          fontSize: big ? 20 : 16,
-                          fontWeight: FontWeight.w700,
-                          color: CapyColors.inkSoft)),
-                  const SizedBox(height: 6),
-                  for (final p in c.points)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('•  ',
-                                style: TextStyle(
-                                    fontSize: big ? 24 : 18,
-                                    color: CapyColors.orange)),
-                            Expanded(
-                              child: Text(p,
-                                  style: TextStyle(
-                                      fontSize: big ? 24 : 18,
-                                      color: CapyColors.ink)),
-                            ),
-                          ]),
-                    ),
-                ],
-                const SizedBox(height: 22),
-                Row(children: [
-                  Expanded(
-                    child: Text(label,
-                        style: TextStyle(
-                            fontSize: big ? 20 : 16,
-                            fontWeight: FontWeight.w800,
-                            color: color)),
-                  ),
-                  if (c.phase != CuePhase.reading)
-                    Text(_mmss(left),
-                        style: TextStyle(
-                            fontSize: big ? 44 : 32,
-                            fontWeight: FontWeight.w800,
-                            color: left <= 10 ? CapyColors.red : color,
-                            fontFeatures: const [FontFeature.tabularFigures()])),
-                ]),
-                const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 12,
-                    backgroundColor: CapyColors.background,
-                    valueColor: AlwaysStoppedAnimation(color),
-                  ),
+        // Màn thấp (điện thoại nằm ngang): thẻ đề bên trái, đồng hồ bên phải.
+        final short = box.maxHeight < 520;
+        final big = box.maxWidth > 700 && !short;
+
+        final cardText = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              const Icon(Icons.style_rounded, color: CapyColors.orange),
+              const SizedBox(width: 8),
+              Text('Speaking task card',
+                  style: TextStyle(
+                      fontSize: big ? 18 : 14,
+                      fontWeight: FontWeight.w700,
+                      color: CapyColors.inkSoft)),
+            ]),
+            SizedBox(height: short ? 6 : 12),
+            Text(c.topic,
+                style: TextStyle(
+                    fontSize: big ? 34 : (short ? 20 : 24),
+                    height: 1.15,
+                    fontWeight: FontWeight.w800,
+                    color: CapyColors.ink)),
+            if (c.points.isNotEmpty) ...[
+              SizedBox(height: short ? 6 : 14),
+              Text('You should say:',
+                  style: TextStyle(
+                      fontSize: big ? 20 : 15,
+                      fontWeight: FontWeight.w700,
+                      color: CapyColors.inkSoft)),
+              const SizedBox(height: 4),
+              for (final p in c.points)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('•  ',
+                            style: TextStyle(
+                                fontSize: big ? 24 : 17,
+                                color: CapyColors.orange)),
+                        Expanded(
+                          child: Text(p,
+                              style: TextStyle(
+                                  fontSize: big ? 24 : 17,
+                                  color: CapyColors.ink)),
+                        ),
+                      ]),
                 ),
-                if (c.phase == CuePhase.talk) ...[
-                  const SizedBox(height: 10),
-                  _MicBar(level: s.micLevel),
-                ],
-                const SizedBox(height: 18),
-                Wrap(spacing: 12, runSpacing: 10, children: [
-                  if (c.phase == CuePhase.prep)
-                    FilledButton.icon(
-                      style: _btn(CapyColors.green),
-                      onPressed: () => s.startCueTalk(),
-                      icon: const Icon(Icons.mic_rounded),
-                      label: const Text('Bắt đầu nói ngay'),
-                    ),
-                  if (c.phase == CuePhase.talk)
-                    FilledButton.icon(
-                      style: _btn(CapyColors.orange),
-                      onPressed: () => s.finishCueTalk(),
-                      icon: const Icon(Icons.check_rounded),
-                      label: const Text('Xong, nộp bài'),
-                    ),
-                  if (c.phase != CuePhase.reading)
-                    TextButton(
-                      onPressed: () => s.cancelCue(),
-                      child: const Text('Huỷ thẻ đề',
-                          style: TextStyle(color: CapyColors.inkSoft)),
-                    ),
-                ]),
+            ],
+          ],
+        );
+
+        final controls = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(label,
+                style: TextStyle(
+                    fontSize: big ? 20 : 15,
+                    fontWeight: FontWeight.w800,
+                    color: color)),
+            if (c.phase != CuePhase.reading)
+              Text(_mmss(left),
+                  textAlign: short ? TextAlign.center : TextAlign.end,
+                  style: TextStyle(
+                      fontSize: big ? 44 : 38,
+                      fontWeight: FontWeight.w800,
+                      color: left <= 10 ? CapyColors.red : color,
+                      fontFeatures: const [FontFeature.tabularFigures()])),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 10,
+                backgroundColor: CapyColors.background,
+                valueColor: AlwaysStoppedAnimation(color),
+              ),
+            ),
+            if (c.phase == CuePhase.talk) ...[
+              const SizedBox(height: 8),
+              _MicBar(level: s.micLevel),
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              alignment: short ? WrapAlignment.center : WrapAlignment.start,
+              spacing: 10,
+              runSpacing: 6,
+              children: [
+                if (c.phase == CuePhase.prep)
+                  FilledButton.icon(
+                    style: _btn(CapyColors.green, small: short),
+                    onPressed: () => s.startCueTalk(),
+                    icon: const Icon(Icons.mic_rounded),
+                    label: const Text('Bắt đầu nói ngay'),
+                  ),
+                if (c.phase == CuePhase.talk)
+                  FilledButton.icon(
+                    style: _btn(CapyColors.orange, small: short),
+                    onPressed: () => s.finishCueTalk(),
+                    icon: const Icon(Icons.check_rounded),
+                    label: const Text('Xong, nộp bài'),
+                  ),
+                if (c.phase != CuePhase.reading)
+                  TextButton(
+                    onPressed: () => s.cancelCue(),
+                    child: const Text('Huỷ thẻ đề',
+                        style: TextStyle(color: CapyColors.inkSoft)),
+                  ),
               ],
             ),
+          ],
+        );
+
+        return Container(
+          constraints: BoxConstraints(
+            maxWidth: short ? 1100 : 820,
+            maxHeight: box.maxHeight - (short ? 16 : 40),
           ),
+          margin: EdgeInsets.all(short ? 8 : 20),
+          padding: EdgeInsets.all(big ? 32 : (short ? 14 : 20)),
+          decoration: _cardDeco(),
+          child: short
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(child: SingleChildScrollView(child: cardText)),
+                    const SizedBox(width: 16),
+                    SizedBox(
+                      width: math.min(300, box.maxWidth * 0.34),
+                      child: SingleChildScrollView(child: controls),
+                    ),
+                  ],
+                )
+              : SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [cardText, const SizedBox(height: 22), controls],
+                  ),
+                ),
         );
       }),
     );
@@ -294,8 +327,9 @@ class ReportOverlay extends StatelessWidget {
           ),
         ]);
         return Container(
-          constraints: const BoxConstraints(maxWidth: 940),
-          margin: const EdgeInsets.all(20),
+          constraints: BoxConstraints(
+              maxWidth: 940, maxHeight: box.maxHeight - 24),
+          margin: const EdgeInsets.all(12),
           padding: const EdgeInsets.fromLTRB(24, 20, 16, 20),
           decoration: _cardDeco(),
           child: Stack(children: [
@@ -383,8 +417,10 @@ BoxDecoration _cardDeco() => BoxDecoration(
       ],
     );
 
-ButtonStyle _btn(Color c) => FilledButton.styleFrom(
+ButtonStyle _btn(Color c, {bool small = false}) => FilledButton.styleFrom(
       backgroundColor: c,
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-      textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+      padding: EdgeInsets.symmetric(
+          horizontal: small ? 14 : 22, vertical: small ? 10 : 14),
+      textStyle: TextStyle(
+          fontSize: small ? 15 : 18, fontWeight: FontWeight.w800),
     );
