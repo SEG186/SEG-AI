@@ -99,6 +99,10 @@ jobs:
           sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' $G
           sed -i 's/ndkVersion = flutter.ndkVersion/ndkVersion = "27.0.12077973"/' $G
           grep -n "minSdk\|compileSdk\|ndkVersion" $G
+          # mobile_scanner cần Kotlin 2.x.
+          S=android/settings.gradle.kts
+          sed -i -E 's/(id\("org.jetbrains.kotlin.android"\) version )"[^"]+"/\1"2.1.0"/' $S
+          grep -n "kotlin.android" $S
           cat $M | head -12
 
       - name: Lấy thư viện
