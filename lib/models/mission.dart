@@ -32,7 +32,15 @@ class Mission {
   });
 
   /// Tên agent nên đặt trên xiaozhi.me cho dễ nhận.
-  String get agentName => 'SEG - $name';
+  /// Tên agent trên xiaozhi.me/console/agents mà máy của nhiệm vụ này cần gắn vào.
+  String get agentName => const {
+        'chat_vi': 'SEG-VIE',
+        'chat': 'SEG-ENG',
+        'teacher': 'SEG-TEACHER',
+        'speaking': 'SEG-KET/PET',
+        'ielts': 'SEG-IELTS',
+      }[id] ??
+      'SEG - $name';
 }
 
 const List<Mission> kMissions = [
