@@ -450,6 +450,8 @@ class CapySession extends ChangeNotifier {
           'Client-Id': identity!.clientId,
         },
         connectTimeout: const Duration(seconds: 10),
+        // Giữ kết nối sống khi im lặng lâu (vd. 1 phút chuẩn bị IELTS Part 2).
+        pingInterval: const Duration(seconds: 15),
       );
       await ws.ready;
       _ws = ws;
@@ -933,7 +935,38 @@ class CapySession extends ChangeNotifier {
     _set(CapyState.thinking, CapyFace.suyNghi);
     _cueTimer?.cancel();
     _cueTimer = Timer(Duration(seconds: c.prepSeconds), startCueTalk);
-    await _startCueListening();
+    // Không gửi tiếng lúc chuẩn bị: server xiaozhi.me thấy im lặng quá lâu sẽ
+    // tự ngắt. Nếu đang nghe dở (AI gọi thẻ đề sau khi nói xong) thì tắt mic.
+    _listenTimer?.cancel();
+    if (_cueListening) {
+      _cueListening = false;
+      _sendJson({'session_id': _sessionId, 'type': 'abort'});
+    }
+    await _audio.stopMic();
+  }
+
+  /// Server ngắt kết nối trong lúc thẻ đề đang chạy: kết nối lại, không thoát.
+  bool _cueReconnecting = false;
+  Future<bool> _reconnectForCue() async {
+    if (_ws != null) return true;
+    if (_cueReconnecting) return false;
+    _cueReconnecting = true;
+    try {
+      for (var i = 0; i < 3 && cueCard != null; i++) {
+        if (await _connect()) {
+          debugPrint('Thẻ đề: đã kết nối lại');
+          if (cueCard?.phase == CuePhase.talk) {
+            await _startCueListening();
+            _set(CapyState.listening, CapyFace.binhThuong);
+          }
+          return true;
+        }
+        await Future.delayed(const Duration(seconds: 2));
+      }
+      return false;
+    } finally {
+      _cueReconnecting = false;
+    }
   }
 
   /// Học viên bấm "Bắt đầu chuẩn bị" (nếu AI đọc đề lâu hoặc bị kẹt).
@@ -950,12 +983,17 @@ class CapySession extends ChangeNotifier {
   /// Hết giờ chuẩn bị, hoặc học viên bấm "Bắt đầu nói".
   Future<void> startCueTalk() async {
     final c = cueCard;
-    if (c == null || c.phase == CuePhase.talk || _ws == null) return;
+    if (c == null || c.phase == CuePhase.talk) return;
     _cueTimer?.cancel();
     c.phase = CuePhase.talk;
     c.endsAt = DateTime.now().add(Duration(seconds: c.talkSeconds));
     childText = '';
     capyText = '';
+    if (_ws == null && !await _reconnectForCue()) {
+      cueCard = null;
+      await endConversation();
+      return;
+    }
     await _startCueListening();
     _set(CapyState.listening, CapyFace.binhThuong);
     _cueTimer = Timer(Duration(seconds: c.talkSeconds), finishCueTalk);
@@ -1118,6 +1156,17 @@ class CapySession extends ChangeNotifier {
       _helloWait!.completeError('closed');
     }
     if (_closingOnPurpose || _disposed) return;
+    if (cueCard != null) {
+      // Đang làm thẻ đề: giữ màn hình, đồng hồ; kết nối lại ngay.
+      _cueListening = false;
+      unawaited(_reconnectForCue().then((ok) {
+        if (!ok && cueCard != null) {
+          cueCard = null;
+          endConversation();
+        }
+      }));
+      return;
+    }
     if (wasTalking) {
       // Server tự đóng (hết lượt / tạm biệt): về màn hình chờ.
       endConversation();
