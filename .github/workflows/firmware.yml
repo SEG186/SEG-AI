@@ -1,0 +1,79 @@
+name: Firmware ES3C28P
+
+# Build firmware SEG AI cho mạch LCD wiki ES3C28P (ESP32-S3 2.8").
+# Chạy khi thư mục firmware/ thay đổi, hoặc bấm tay ở tab Actions.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'firmware/**'
+      - '.github/workflows/firmware.yml'
+  workflow_dispatch:
+
+jobs:
+  es3c28p:
+    name: Firmware ES3C28P
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: espressif/idf:release-v6.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          path: seg
+
+      - name: Số phiên bản
+        shell: bash
+        run: |
+          cd seg
+          git config --global --add safe.directory "$PWD"
+          N=$(git rev-list --count HEAD -- firmware)
+          echo "FW_VERSION=1.$N" >> $GITHUB_ENV
+          echo "Firmware 1.$N"
+
+      - name: Lấy xiaozhi-esp32 v2.6.1
+        shell: bash
+        run: git clone --depth 1 --branch v2.6.1 https://github.com/78/xiaozhi-esp32 xz
+
+      - name: Vá mã nguồn (board SEG, Device-Id theo nhiệm vụ)
+        shell: bash
+        run: |
+          cd xz
+          python3 ../seg/firmware/patch.py source ../seg/firmware
+
+      - name: Cấu hình
+        shell: bash
+        run: |
+          source "$IDF_PATH/export.sh"
+          cd xz
+          idf.py -DIDF_TARGET=esp32s3 \
+            "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;../seg/firmware/seg.defaults" \
+            -DBOARD_NAME=seg-es3c28p reconfigure
+          echo "--- Kiểm tra cấu hình ---"
+          grep -E "BOARD_TYPE_QUANDONG_S3_DEV_2_8|LANGUAGE_VI_VN|USE_CUSTOM_WAKE_WORD|CUSTOM_WAKE_WORD=|SR_MN_EN|SR_MN_CN|FLASHSIZE_|SPIRAM_MODE" sdkconfig || true
+          grep -q "CONFIG_BOARD_TYPE_QUANDONG_S3_DEV_2_8_LCD=y" sdkconfig
+          grep -q "CONFIG_USE_CUSTOM_WAKE_WORD=y" sdkconfig || { echo "::warning::Chưa bật được Hi Nana"; grep -n "config SR_MN_EN" managed_components/espressif__esp-sr/Kconfig.projbuild | head; }
+
+      - name: Thay emoji bằng biểu cảm Nana
+        shell: bash
+        run: |
+          cd xz
+          python3 ../seg/firmware/patch.py emoji ../seg/firmware
+
+      - name: Build
+        shell: bash
+        run: |
+          source "$IDF_PATH/export.sh"
+          cd xz
+          idf.py build
+          idf.py merge-bin
+          mkdir -p ../out
+          cp build/merged-binary.bin "../out/SEG-AI-ES3C28P-${FW_VERSION}.bin"
+          ls -la ../out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SEG-AI-ES3C28P-firmware-${{ env.FW_VERSION }}
+          path: out/SEG-AI-ES3C28P-${{ env.FW_VERSION }}.bin
+          if-no-files-found: error
