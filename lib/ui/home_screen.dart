@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../models/character.dart';
 import '../models/mission.dart';
 import '../services/capy_session.dart';
+import 'exam_overlays.dart';
 import 'capy_colors.dart';
 import 'capy_mascot.dart';
 import 'settings_sheet.dart';
@@ -47,7 +48,13 @@ class _HomeScreenState extends State<HomeScreen> {
           listenable: s,
           builder: (context, _) => LayoutBuilder(builder: (context, box) {
             final landscape = box.maxWidth > box.maxHeight * 1.1;
-            return landscape ? _landscape(box) : _portrait(box);
+            return Stack(children: [
+              Positioned.fill(
+                  child: landscape ? _landscape(box) : _portrait(box)),
+              // Thẻ đề IELTS Part 2 và bảng điểm cuối buổi (AI bật qua MCP).
+              if (s.cueCard != null) CueCardOverlay(session: s),
+              if (s.report != null) ReportOverlay(session: s),
+            ]);
           }),
         ),
       ),

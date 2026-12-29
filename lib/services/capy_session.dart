@@ -8,6 +8,7 @@ import 'package:web_socket_channel/io.dart';
 
 import '../config.dart';
 import '../models/character.dart';
+import '../models/exam_cards.dart';
 import '../models/mission.dart';
 import 'audio_engine.dart';
 import 'device_identity.dart';
@@ -139,6 +140,16 @@ class CapySession extends ChangeNotifier {
   Track? _pendingTrack;
   Timer? _pendingTimer;
   bool get playingMusic => music.playing;
+
+  /// Thẻ đề IELTS Part 2 / đề nói dài đang hiện (AI gọi self.exam.show_cue_card).
+  CueCard? cueCard;
+  Timer? _cueTimer;
+
+  /// Bảng điểm cuối buổi (AI gọi self.exam.show_report).
+  ReportCard? report;
+  Timer? _reportTimer;
+
+  bool get examMission => mission.id == 'speaking' || mission.id == 'ielts';
   String? get musicTitle => music.nowPlaying?.title;
 
   // ================= Khởi động & kích hoạt =================
@@ -484,6 +495,8 @@ class CapySession extends ChangeNotifier {
   Future<void> endConversation() async {
     _listenTimer?.cancel();
     _oopsTimer?.cancel();
+    _cueTimer?.cancel();
+    cueCard = null;
     _ttsGeneration++;
     await _audio.stopMic();
     await _audio.stopPlayback();
@@ -552,7 +565,7 @@ class CapySession extends ChangeNotifier {
 
   // ================= Công cụ cho AI (MCP): phát nhạc =================
 
-  static const _tools = [
+  static const _musicTools = [
     {
       'name': 'self.music.play',
       'description':
@@ -585,6 +598,90 @@ class CapySession extends ChangeNotifier {
       'inputSchema': {'type': 'object', 'properties': {}},
     },
   ];
+
+  static const _examTools = [
+    {
+      'name': 'self.exam.show_cue_card',
+      'description':
+          'Show a speaking task card on the screen with a preparation timer, then '
+              'record the student long turn automatically. Use it for IELTS Part 2 '
+              '(and for a PET long turn). After calling it, read the topic and '
+              'points aloud and say the student has one minute to prepare. Do NOT '
+              'ask the student to say ready: the app counts down, then records up '
+              'to two minutes and sends you the answer.',
+      'inputSchema': {
+        'type': 'object',
+        'properties': {
+          'topic': {
+            'type': 'string',
+            'description': 'The task, e.g. "Describe a place you like to visit."',
+          },
+          'points': {
+            'type': 'array',
+            'items': {'type': 'string'},
+            'description': 'The prompts, e.g. "where it is", "when you went"',
+          },
+          'prep_seconds': {
+            'type': 'integer',
+            'description': 'Preparation time, default 60',
+          },
+          'talk_seconds': {
+            'type': 'integer',
+            'description': 'Maximum speaking time, default 120',
+          },
+        },
+        'required': ['topic', 'points'],
+      },
+    },
+    {
+      'name': 'self.exam.show_report',
+      'description':
+          'Show the final score report on the screen with a QR code that parents '
+              'can scan to save the result. Call it at the end of a mock test or '
+              'when the student asks for a score. Then only say a short, warm '
+              'summary in two or three sentences: do not read every score aloud.',
+      'inputSchema': {
+        'type': 'object',
+        'properties': {
+          'student': {'type': 'string', 'description': 'Student name'},
+          'exam': {
+            'type': 'string',
+            'description': 'e.g. "IELTS Speaking mock test", "PET Speaking practice"',
+          },
+          'scores': {
+            'type': 'array',
+            'description': 'One item per criterion',
+            'items': {
+              'type': 'object',
+              'properties': {
+                'criterion': {'type': 'string'},
+                'score': {
+                  'type': 'string',
+                  'description': 'Band like 6.0, or Good / Fair / Needs work',
+                },
+              },
+              'required': ['criterion', 'score'],
+            },
+          },
+          'overall': {
+            'type': 'string',
+            'description': 'Overall band or result, e.g. "6.0" or "Pass with Merit"',
+          },
+          'tips': {
+            'type': 'array',
+            'items': {'type': 'string'},
+            'description': 'Three short things to practise',
+          },
+        },
+        'required': ['exam', 'scores', 'overall'],
+      },
+    },
+  ];
+
+  List<Map<String, dynamic>> get _activeTools => [
+        if (music.configured) ..._musicTools,
+        if (examMission) ..._examTools,
+      ];
 
   Future<void> _onMcp(Map<String, dynamic> req) async {
     final id = req['id'];
@@ -624,7 +721,7 @@ class CapySession extends ChangeNotifier {
         });
         return;
       case 'tools/list':
-        reply({'tools': music.configured ? _tools : <Map>[]});
+        reply({'tools': _activeTools});
         return;
       case 'tools/call':
         break;
@@ -637,12 +734,73 @@ class CapySession extends ChangeNotifier {
     final args = params['arguments'] is Map
         ? Map<String, dynamic>.from(params['arguments'] as Map)
         : <String, dynamic>{};
-    if (!music.configured) {
+    if (name.startsWith('self.music.') && !music.configured) {
       reply(text('The music library is not set up on this device.',
           error: true));
       return;
     }
     switch (name) {
+      case 'self.exam.show_cue_card':
+        final topic = (args['topic'] ?? '').toString().trim();
+        final points = (args['points'] is List)
+            ? (args['points'] as List)
+                .map((e) => e.toString().trim())
+                .where((e) => e.isNotEmpty)
+                .toList()
+            : <String>[];
+        int secs(Object? v, int def, int lo, int hi) {
+          final n = v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+          return (n ?? def).clamp(lo, hi).toInt();
+        }
+        if (topic.isEmpty) {
+          reply(text('Missing topic.', error: true));
+          return;
+        }
+        _cueTimer?.cancel();
+        cueCard = CueCard(
+          topic: topic,
+          points: points,
+          prepSeconds: secs(args['prep_seconds'], 60, 10, 120),
+          talkSeconds: secs(args['talk_seconds'], 120, 30, 180),
+        );
+        notifyListeners();
+        reply(text('The card is now on the screen. Read the topic and points '
+            'aloud, then say the student has one minute to prepare. The app '
+            'will count down, record the student talk and send it to you. Then '
+            'ask one short rounding-off question.'));
+        return;
+      case 'self.exam.show_report':
+        final scores = <ScoreItem>[];
+        if (args['scores'] is List) {
+          for (final e in args['scores'] as List) {
+            if (e is Map) {
+              final c = (e['criterion'] ?? '').toString().trim();
+              final v = (e['score'] ?? '').toString().trim();
+              if (c.isNotEmpty) scores.add(ScoreItem(c, v));
+            }
+          }
+        }
+        final tips = (args['tips'] is List)
+            ? (args['tips'] as List)
+                .map((e) => e.toString().trim())
+                .where((e) => e.isNotEmpty)
+                .take(5)
+                .toList()
+            : <String>[];
+        report = ReportCard(
+          student: (args['student'] ?? '').toString().trim(),
+          exam: (args['exam'] ?? 'Speaking').toString().trim(),
+          scores: scores,
+          overall: (args['overall'] ?? '-').toString().trim(),
+          tips: tips,
+        );
+        _reportTimer?.cancel();
+        _reportTimer = Timer(const Duration(minutes: 5), closeReport);
+        _flash(CapyFace.anMung, const Duration(milliseconds: 1800));
+        notifyListeners();
+        reply(text('The report and QR code are on the screen. Now say a short, '
+            'warm summary in two or three sentences.'));
+        return;
       case 'self.music.play':
         await music.ensureScanned();
         if (music.tracks.isEmpty) {
@@ -676,6 +834,75 @@ class CapySession extends ChangeNotifier {
       default:
         fail(-32602, 'Unknown tool: $name');
     }
+  }
+
+  // ---------------- Thẻ đề: chuẩn bị → nói → gửi bài ----------------
+
+  void _startCuePrep() {
+    final c = cueCard;
+    if (c == null) return;
+    c.phase = CuePhase.prep;
+    c.endsAt = DateTime.now().add(Duration(seconds: c.prepSeconds));
+    _set(CapyState.thinking, CapyFace.suyNghi);
+    _cueTimer?.cancel();
+    _cueTimer = Timer(Duration(seconds: c.prepSeconds), startCueTalk);
+  }
+
+  /// Hết giờ chuẩn bị, hoặc học viên bấm "Bắt đầu nói".
+  Future<void> startCueTalk() async {
+    final c = cueCard;
+    if (c == null || c.phase == CuePhase.talk || _ws == null) return;
+    _cueTimer?.cancel();
+    c.phase = CuePhase.talk;
+    c.endsAt = DateTime.now().add(Duration(seconds: c.talkSeconds));
+    childText = '';
+    capyText = '';
+    // Chế độ "manual": server không tự cắt khi học viên ngừng một chút.
+    _sendJson({
+      'session_id': _sessionId,
+      'type': 'listen',
+      'state': 'start',
+      'mode': 'manual',
+    });
+    await _audio.startMic();
+    _audio.sendToServer = true;
+    _listenTimer?.cancel();
+    _set(CapyState.listening, CapyFace.binhThuong);
+    _cueTimer = Timer(Duration(seconds: c.talkSeconds), finishCueTalk);
+  }
+
+  /// Hết giờ nói, hoặc học viên bấm "Xong".
+  Future<void> finishCueTalk() async {
+    final c = cueCard;
+    if (c == null) return;
+    _cueTimer?.cancel();
+    cueCard = null;
+    if (c.phase != CuePhase.talk) {
+      notifyListeners();
+      return;
+    }
+    await _audio.stopMic();
+    _sendJson({'session_id': _sessionId, 'type': 'listen', 'state': 'stop'});
+    _set(CapyState.thinking, CapyFace.suyNghi);
+  }
+
+  /// Bỏ thẻ đề (bấm Huỷ).
+  Future<void> cancelCue() async {
+    if (cueCard?.phase == CuePhase.talk) {
+      await finishCueTalk();
+      return;
+    }
+    _cueTimer?.cancel();
+    final wasPrep = cueCard?.phase == CuePhase.prep;
+    cueCard = null;
+    notifyListeners();
+    if (wasPrep && _ws != null) await _startListening();
+  }
+
+  void closeReport() {
+    _reportTimer?.cancel();
+    report = null;
+    notifyListeners();
   }
 
   /// Chờ AI nói xong câu ngắn rồi mới mở nhạc.
@@ -761,6 +988,10 @@ class CapySession extends ChangeNotifier {
     if (state != CapyState.speaking) return;
     if (_pendingTrack != null) {
       await _startPendingMusic();
+      return;
+    }
+    if (cueCard != null && cueCard!.phase == CuePhase.reading && _ws != null) {
+      _startCuePrep();
       return;
     }
     if (_ws == null) {
@@ -1051,6 +1282,8 @@ class CapySession extends ChangeNotifier {
     _sleepTimer?.cancel();
     _flashTimer?.cancel();
     _pendingTimer?.cancel();
+    _cueTimer?.cancel();
+    _reportTimer?.cancel();
     _micSub?.cancel();
     music.dispose();
     _closeWs();
