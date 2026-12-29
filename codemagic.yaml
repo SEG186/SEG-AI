@@ -20,11 +20,11 @@ workflows:
       - name: Build iOS (không ký)
         script: |
           git fetch --unshallow 2>/dev/null || true
-          N=$(( $(git rev-list --count HEAD) - 42 ))
-          V=$(printf "1.%03d" $N)
+          N=$(( $(git rev-list --count HEAD) - 48 ))
+          V="1.$N"
           echo "Phiên bản $V"
           flutter build ios --release --no-codesign \
-            --dart-define=APP_VERSION=$V --build-name=1.0.$N --build-number=$N
+            --dart-define=APP_VERSION=$V --build-name=1.$N.0 --build-number=$N
       - name: Ký giả (ldid) và đóng gói IPA
         script: |
           set -e
@@ -47,7 +47,8 @@ workflows:
           for f in Runner.app/Frameworks/*.dylib; do [ -f "$f" ] && "$LDID" -S "$f" || true; done
           "$LDID" -Sent.plist Runner.app/Runner
           rm -rf Payload && mkdir -p Payload && cp -r Runner.app Payload/
-          zip -qr SEG-AI-ios.ipa Payload/
-          ls -la SEG-AI-ios.ipa
+          V="1.$(( $(git -C "$CM_BUILD_DIR" rev-list --count HEAD) - 48 ))"
+          zip -qr "SEG-AI-ios-$V.ipa" Payload/
+          ls -la SEG-AI-ios-*.ipa
     artifacts:
-      - build/ios/iphoneos/SEG-AI-ios.ipa
+      - build/ios/iphoneos/SEG-AI-ios-*.ipa

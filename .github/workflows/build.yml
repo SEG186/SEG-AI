@@ -26,8 +26,8 @@ jobs:
       - name: Số phiên bản (1.001, 1.002…)
         shell: bash
         run: |
-          N=$(( $(git rev-list --count HEAD) - 42 ))
-          V=$(printf "1.%03d" $N)
+          N=$(( $(git rev-list --count HEAD) - 48 ))
+          V="1.$N"
           echo "APP_VERSION=$V" >> $GITHUB_ENV
           echo "APP_BUILD=$N" >> $GITHUB_ENV
           echo "Phiên bản $V"
@@ -61,21 +61,21 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Build APK
-        run: flutter build apk --release --target-platform android-arm,android-arm64 --dart-define=APP_VERSION=${{ env.APP_VERSION }} --build-name=1.0.${{ env.APP_BUILD }} --build-number=${{ env.APP_BUILD }}
+        run: flutter build apk --release --target-platform android-arm,android-arm64 --dart-define=APP_VERSION=${{ env.APP_VERSION }} --build-name=1.${{ env.APP_BUILD }}.0 --build-number=${{ env.APP_BUILD }}
 
       - name: Đổi tên file
-        run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/SEG-AI.apk
+        run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/SEG-AI-${{ env.APP_VERSION }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SEG-AI-android
-          path: build/app/outputs/flutter-apk/SEG-AI.apk
+          name: SEG-AI-android-${{ env.APP_VERSION }}
+          path: build/app/outputs/flutter-apk/SEG-AI-${{ env.APP_VERSION }}.apk
 
       - name: Đăng bản phát hành (khi tạo tag v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: build/app/outputs/flutter-apk/SEG-AI.apk
+          files: build/app/outputs/flutter-apk/SEG-AI-${{ env.APP_VERSION }}.apk
 
   admin:
     name: SEG Admin APK
@@ -91,8 +91,8 @@ jobs:
       - name: Số phiên bản (1.001, 1.002…)
         shell: bash
         run: |
-          N=$(( $(git rev-list --count HEAD) - 42 ))
-          V=$(printf "1.%03d" $N)
+          N=$(( $(git rev-list --count HEAD) - 48 ))
+          V="1.$N"
           echo "APP_VERSION=$V" >> $GITHUB_ENV
           echo "APP_BUILD=$N" >> $GITHUB_ENV
           echo "Phiên bản $V"
@@ -136,12 +136,12 @@ jobs:
       - name: Build APK
         run: |
           flutter build apk --release --target-platform android-arm,android-arm64
-          mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/SEG-Admin.apk
+          mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/SEG-Admin-${{ env.APP_VERSION }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SEG-Admin-android
-          path: admin/build/app/outputs/flutter-apk/SEG-Admin.apk
+          name: SEG-Admin-android-${{ env.APP_VERSION }}
+          path: admin/build/app/outputs/flutter-apk/SEG-Admin-${{ env.APP_VERSION }}.apk
 
   windows:
     name: Windows
@@ -154,8 +154,8 @@ jobs:
       - name: Số phiên bản (1.001, 1.002…)
         shell: bash
         run: |
-          N=$(( $(git rev-list --count HEAD) - 42 ))
-          V=$(printf "1.%03d" $N)
+          N=$(( $(git rev-list --count HEAD) - 48 ))
+          V="1.$N"
           echo "APP_VERSION=$V" >> $GITHUB_ENV
           echo "APP_BUILD=$N" >> $GITHUB_ENV
           echo "Phiên bản $V"
@@ -192,7 +192,7 @@ jobs:
         run: flutter pub get
 
       - name: Build Windows
-        run: flutter build windows --release --dart-define=APP_VERSION=${{ env.APP_VERSION }} --build-name=1.0.${{ env.APP_BUILD }} --build-number=${{ env.APP_BUILD }}
+        run: flutter build windows --release --dart-define=APP_VERSION=${{ env.APP_VERSION }} --build-name=1.${{ env.APP_BUILD }}.0 --build-number=${{ env.APP_BUILD }}
 
       - name: Đóng gói zip
         shell: pwsh
@@ -200,18 +200,18 @@ jobs:
           $out = "build/windows/x64/runner/Release"
           New-Item -ItemType Directory -Force -Path "dist/SEG AI" | Out-Null
           Copy-Item -Recurse "$out/*" "dist/SEG AI/"
-          Compress-Archive -Path "dist/SEG AI" -DestinationPath "dist/SEG-AI-windows.zip"
+          Compress-Archive -Path "dist/SEG AI" -DestinationPath "dist/SEG-AI-windows-${{ env.APP_VERSION }}.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SEG-AI-windows
-          path: dist/SEG-AI-windows.zip
+          name: SEG-AI-windows-${{ env.APP_VERSION }}
+          path: dist/SEG-AI-windows-${{ env.APP_VERSION }}.zip
 
       - name: Đăng bản phát hành (khi tạo tag v*)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/SEG-AI-windows.zip
+          files: dist/SEG-AI-windows-${{ env.APP_VERSION }}.zip
 
   ios:
     name: iOS (chưa ký)
@@ -225,8 +225,8 @@ jobs:
       - name: Số phiên bản (1.001, 1.002…)
         shell: bash
         run: |
-          N=$(( $(git rev-list --count HEAD) - 42 ))
-          V=$(printf "1.%03d" $N)
+          N=$(( $(git rev-list --count HEAD) - 48 ))
+          V="1.$N"
           echo "APP_VERSION=$V" >> $GITHUB_ENV
           echo "APP_BUILD=$N" >> $GITHUB_ENV
           echo "Phiên bản $V"
@@ -237,7 +237,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: cd ios && (pod install || pod install --repo-update)
-      - run: flutter build ios --release --no-codesign --dart-define=APP_VERSION=${{ env.APP_VERSION }} --build-name=1.0.${{ env.APP_BUILD }} --build-number=${{ env.APP_BUILD }}
+      - run: flutter build ios --release --no-codesign --dart-define=APP_VERSION=${{ env.APP_VERSION }} --build-name=1.${{ env.APP_BUILD }}.0 --build-number=${{ env.APP_BUILD }}
       - name: Ký giả (ldid) cho iPad jailbreak
         timeout-minutes: 5
         run: |
@@ -262,11 +262,11 @@ jobs:
         run: |
           cd build/ios/iphoneos
           mkdir -p Payload && cp -r Runner.app Payload/
-          zip -qr SEG-AI-ios.ipa Payload/
+          zip -qr SEG-AI-ios-${{ env.APP_VERSION }}.ipa Payload/
       - uses: actions/upload-artifact@v4
         with:
-          name: SEG-AI-ios
-          path: build/ios/iphoneos/SEG-AI-ios.ipa
+          name: SEG-AI-ios-${{ env.APP_VERSION }}
+          path: build/ios/iphoneos/SEG-AI-ios-${{ env.APP_VERSION }}.ipa
 
   ios_fallback:
     name: iOS dự phòng (máy Mac khác)
@@ -282,8 +282,8 @@ jobs:
       - name: Số phiên bản (1.001, 1.002…)
         shell: bash
         run: |
-          N=$(( $(git rev-list --count HEAD) - 42 ))
-          V=$(printf "1.%03d" $N)
+          N=$(( $(git rev-list --count HEAD) - 48 ))
+          V="1.$N"
           echo "APP_VERSION=$V" >> $GITHUB_ENV
           echo "APP_BUILD=$N" >> $GITHUB_ENV
           echo "Phiên bản $V"
@@ -294,7 +294,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: cd ios && (pod install || pod install --repo-update)
-      - run: flutter build ios --release --no-codesign --dart-define=APP_VERSION=${{ env.APP_VERSION }} --build-name=1.0.${{ env.APP_BUILD }} --build-number=${{ env.APP_BUILD }}
+      - run: flutter build ios --release --no-codesign --dart-define=APP_VERSION=${{ env.APP_VERSION }} --build-name=1.${{ env.APP_BUILD }}.0 --build-number=${{ env.APP_BUILD }}
       - name: Ký giả (ldid) cho iPad jailbreak
         timeout-minutes: 5
         run: |
@@ -319,8 +319,8 @@ jobs:
         run: |
           cd build/ios/iphoneos
           mkdir -p Payload && cp -r Runner.app Payload/
-          zip -qr SEG-AI-ios.ipa Payload/
+          zip -qr SEG-AI-ios-${{ env.APP_VERSION }}.ipa Payload/
       - uses: actions/upload-artifact@v4
         with:
-          name: SEG-AI-ios
-          path: build/ios/iphoneos/SEG-AI-ios.ipa
+          name: SEG-AI-ios-${{ env.APP_VERSION }}
+          path: build/ios/iphoneos/SEG-AI-ios-${{ env.APP_VERSION }}.ipa
