@@ -153,7 +153,7 @@ const List<Mission> kMissions = [
         'PET Part 3: give a situation with several ideas and discuss together which is '
         'best and why.\n'
         'PET Part 4: general discussion questions linked to Part 3.\n'
-        'Ask ONE question at a time, like a real examiner.\n'
+        'Ask ONE question at a time.\n'
         'Practice mode feedback after each answer, in this order: one thing done well, '
         'one correction or better phrase, then the next question. Encourage longer '
         'answers with reasons and examples: "Can you tell me more?", "Why?".\n'
