@@ -93,6 +93,12 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.INTERNET' $M || sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <application#' $M
           sed -i 's/android:label="seg_admin"/android:label="SEG Admin"/' $M
+          # Camera (mobile_scanner) cần Android 6.0+, SDK 36 và NDK 27.
+          G=android/app/build.gradle.kts
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/' $G
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' $G
+          sed -i 's/ndkVersion = flutter.ndkVersion/ndkVersion = "27.0.12077973"/' $G
+          grep -n "minSdk\|compileSdk\|ndkVersion" $G
           cat $M | head -12
 
       - name: Lấy thư viện
