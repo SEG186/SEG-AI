@@ -6,7 +6,10 @@ class AppConfig {
   static const String defaultOtaUrl = 'https://api.tenclass.net/xiaozhi/ota/';
 
   static const String appName = 'capy-seg';
-  static const String appVersion = '1.0.0';
+  /// Số phiên bản hiển thị: 1.001, 1.002… (CI tự tăng theo số lần cập nhật,
+  /// truyền vào bằng --dart-define=APP_VERSION). Bản build tay hiện "dev".
+  static const String appVersion =
+      String.fromEnvironment('APP_VERSION', defaultValue: 'dev');
   static const String boardType = 'flutter-kiosk';
 
   /// Âm thanh gửi lên server: 16 kHz, mono, mỗi gói Opus 60 ms.

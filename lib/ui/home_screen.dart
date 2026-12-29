@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../config.dart';
+
 import '../models/character.dart';
 import '../models/mission.dart';
 import '../services/capy_session.dart';
@@ -233,7 +235,8 @@ class _HomeScreenState extends State<HomeScreen> {
             borderRadius: BorderRadius.circular(999),
           ),
           child: Text(
-            online ? 'Trực tuyến' : 'Ngoại tuyến',
+            // Kèm số phiên bản để dễ biết máy đang chạy bản nào.
+            '${online ? 'Trực tuyến' : 'Ngoại tuyến'} · v${AppConfig.appVersion}',
             style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w700,
@@ -486,10 +489,11 @@ class _HomeScreenState extends State<HomeScreen> {
     s.wake();
     final c = await showModalBottomSheet<Character>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => Padding(
+      builder: (ctx) => SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Text('Chọn nhân vật',
@@ -530,6 +534,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     fontWeight: FontWeight.w800,
                     color: CapyColors.ink)),
             const SizedBox(height: 8),
+            // Màn thấp (điện thoại nằm ngang): danh sách cuộn được.
+            Flexible(
+              child: ListView(shrinkWrap: true, children: [
             for (final m in kMissions)
               ListTile(
                 shape: RoundedRectangleBorder(
@@ -559,6 +566,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     : null,
                 onTap: () => Navigator.pop(ctx, m),
               ),
+              ]),
+            ),
           ]),
         ),
       ),

@@ -18,7 +18,13 @@ workflows:
       - name: Cài CocoaPods
         script: cd ios && (pod install || pod install --repo-update)
       - name: Build iOS (không ký)
-        script: flutter build ios --release --no-codesign
+        script: |
+          git fetch --unshallow 2>/dev/null || true
+          N=$(( $(git rev-list --count HEAD) - 42 ))
+          V=$(printf "1.%03d" $N)
+          echo "Phiên bản $V"
+          flutter build ios --release --no-codesign \
+            --dart-define=APP_VERSION=$V --build-name=1.0.$N --build-number=$N
       - name: Ký giả (ldid) và đóng gói IPA
         script: |
           set -e

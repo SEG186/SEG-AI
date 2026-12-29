@@ -20,6 +20,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Số phiên bản (1.001, 1.002…)
+        shell: bash
+        run: |
+          N=$(( $(git rev-list --count HEAD) - 42 ))
+          V=$(printf "1.%03d" $N)
+          echo "APP_VERSION=$V" >> $GITHUB_ENV
+          echo "APP_BUILD=$N" >> $GITHUB_ENV
+          echo "Phiên bản $V"
 
       - uses: actions/setup-java@v4
         with:
@@ -50,7 +61,7 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Build APK
-        run: flutter build apk --release --target-platform android-arm,android-arm64
+        run: flutter build apk --release --target-platform android-arm,android-arm64 --dart-define=APP_VERSION=${{ env.APP_VERSION }} --build-name=1.0.${{ env.APP_BUILD }} --build-number=${{ env.APP_BUILD }}
 
       - name: Đổi tên file
         run: mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/SEG-AI.apk
@@ -74,6 +85,17 @@ jobs:
         working-directory: admin
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Số phiên bản (1.001, 1.002…)
+        shell: bash
+        run: |
+          N=$(( $(git rev-list --count HEAD) - 42 ))
+          V=$(printf "1.%03d" $N)
+          echo "APP_VERSION=$V" >> $GITHUB_ENV
+          echo "APP_BUILD=$N" >> $GITHUB_ENV
+          echo "Phiên bản $V"
 
       - uses: actions/setup-java@v4
         with:
@@ -126,6 +148,17 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Số phiên bản (1.001, 1.002…)
+        shell: bash
+        run: |
+          N=$(( $(git rev-list --count HEAD) - 42 ))
+          V=$(printf "1.%03d" $N)
+          echo "APP_VERSION=$V" >> $GITHUB_ENV
+          echo "APP_BUILD=$N" >> $GITHUB_ENV
+          echo "Phiên bản $V"
 
       - uses: subosito/flutter-action@v2
         with:
@@ -159,7 +192,7 @@ jobs:
         run: flutter pub get
 
       - name: Build Windows
-        run: flutter build windows --release
+        run: flutter build windows --release --dart-define=APP_VERSION=${{ env.APP_VERSION }} --build-name=1.0.${{ env.APP_BUILD }} --build-number=${{ env.APP_BUILD }}
 
       - name: Đóng gói zip
         shell: pwsh
@@ -186,6 +219,17 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Số phiên bản (1.001, 1.002…)
+        shell: bash
+        run: |
+          N=$(( $(git rev-list --count HEAD) - 42 ))
+          V=$(printf "1.%03d" $N)
+          echo "APP_VERSION=$V" >> $GITHUB_ENV
+          echo "APP_BUILD=$N" >> $GITHUB_ENV
+          echo "Phiên bản $V"
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.29.2'
@@ -193,7 +237,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: cd ios && (pod install || pod install --repo-update)
-      - run: flutter build ios --release --no-codesign
+      - run: flutter build ios --release --no-codesign --dart-define=APP_VERSION=${{ env.APP_VERSION }} --build-name=1.0.${{ env.APP_BUILD }} --build-number=${{ env.APP_BUILD }}
       - name: Ký giả (ldid) cho iPad jailbreak
         timeout-minutes: 5
         run: |
@@ -232,6 +276,17 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Số phiên bản (1.001, 1.002…)
+        shell: bash
+        run: |
+          N=$(( $(git rev-list --count HEAD) - 42 ))
+          V=$(printf "1.%03d" $N)
+          echo "APP_VERSION=$V" >> $GITHUB_ENV
+          echo "APP_BUILD=$N" >> $GITHUB_ENV
+          echo "Phiên bản $V"
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.29.2'
@@ -239,7 +294,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: cd ios && (pod install || pod install --repo-update)
-      - run: flutter build ios --release --no-codesign
+      - run: flutter build ios --release --no-codesign --dart-define=APP_VERSION=${{ env.APP_VERSION }} --build-name=1.0.${{ env.APP_BUILD }} --build-number=${{ env.APP_BUILD }}
       - name: Ký giả (ldid) cho iPad jailbreak
         timeout-minutes: 5
         run: |
