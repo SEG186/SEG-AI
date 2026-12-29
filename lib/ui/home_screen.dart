@@ -55,6 +55,8 @@ class _HomeScreenState extends State<HomeScreen> {
               Positioned.fill(
                   child: landscape ? _landscape(box) : _portrait(box)),
               // Thẻ đề IELTS Part 2 và bảng điểm cuối buổi (AI bật qua MCP).
+              if (s.countdown != null && s.cueCard == null)
+                CountdownChip(session: s),
               if (s.cueCard != null) CueCardOverlay(session: s),
               if (s.report != null) ReportOverlay(session: s),
             ]);

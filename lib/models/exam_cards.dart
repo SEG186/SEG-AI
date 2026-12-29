@@ -78,3 +78,18 @@ class ReportCard {
     return s.length > 900 ? '${s.substring(0, 897)}...' : s;
   }
 }
+
+/// Đồng hồ đếm ngược chung cho phần thi có giới hạn thời gian.
+class Countdown {
+  final String label;
+  final int totalSeconds;
+  final DateTime endsAt;
+
+  Countdown({required this.label, required this.totalSeconds})
+      : endsAt = DateTime.now().add(Duration(seconds: totalSeconds));
+
+  int get secondsLeft {
+    final s = endsAt.difference(DateTime.now()).inMilliseconds / 1000;
+    return s <= 0 ? 0 : s.ceil();
+  }
+}

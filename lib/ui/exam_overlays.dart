@@ -119,8 +119,8 @@ class _CueCardOverlayState extends State<CueCardOverlay> {
                     fontSize: big ? 20 : 15,
                     fontWeight: FontWeight.w800,
                     color: color)),
-            if (c.phase != CuePhase.reading)
-              Text(_mmss(left),
+            // Đồng hồ luôn hiện (lúc AI đọc đề: thời gian chuẩn bị sắp tới).
+            Text(_mmss(left),
                   textAlign: short ? TextAlign.center : TextAlign.end,
                   style: TextStyle(
                       fontSize: big ? 44 : 38,
@@ -147,6 +147,12 @@ class _CueCardOverlayState extends State<CueCardOverlay> {
               spacing: 10,
               runSpacing: 6,
               children: [
+                if (c.phase == CuePhase.reading)
+                  OutlinedButton.icon(
+                    onPressed: () => s.startCuePrepNow(),
+                    icon: const Icon(Icons.timer_outlined),
+                    label: const Text('Bắt đầu chuẩn bị'),
+                  ),
                 if (c.phase == CuePhase.prep)
                   FilledButton.icon(
                     style: _btn(CapyColors.green, small: short),
@@ -424,3 +430,98 @@ ButtonStyle _btn(Color c, {bool small = false}) => FilledButton.styleFrom(
       textStyle: TextStyle(
           fontSize: small ? 15 : 18, fontWeight: FontWeight.w800),
     );
+
+/// Đồng hồ đếm ngược nổi phía trên màn hình (AI gọi self.exam.start_timer).
+class CountdownChip extends StatefulWidget {
+  final CapySession session;
+  const CountdownChip({super.key, required this.session});
+
+  @override
+  State<CountdownChip> createState() => _CountdownChipState();
+}
+
+class _CountdownChipState extends State<CountdownChip> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.session.countdown;
+    if (c == null) return const SizedBox.shrink();
+    final left = c.secondsLeft;
+    final done = left <= 0;
+    final urgent = left <= 10;
+    final color = done
+        ? CapyColors.red
+        : urgent
+            ? CapyColors.orange
+            : CapyColors.green;
+    final mmss =
+        '${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}';
+    return Positioned(
+      top: 8,
+      left: 0,
+      right: 0,
+      child: Center(
+        child: Material(
+          color: Colors.white,
+          elevation: 6,
+          borderRadius: BorderRadius.circular(999),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              SizedBox(
+                width: 34,
+                height: 34,
+                child: CircularProgressIndicator(
+                  value: (left / c.totalSeconds).clamp(0.0, 1.0),
+                  strokeWidth: 5,
+                  backgroundColor: CapyColors.background,
+                  valueColor: AlwaysStoppedAnimation(color),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(c.label,
+                      style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: CapyColors.inkSoft)),
+                  Text(done ? 'Hết giờ!' : mmss,
+                      style: TextStyle(
+                          fontSize: 26,
+                          height: 1.0,
+                          fontWeight: FontWeight.w800,
+                          color: color,
+                          fontFeatures: const [FontFeature.tabularFigures()])),
+                ],
+              ),
+              IconButton(
+                tooltip: 'Ẩn đồng hồ',
+                onPressed: widget.session.stopCountdown,
+                icon: const Icon(Icons.close_rounded,
+                    size: 20, color: CapyColors.inkSoft),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}

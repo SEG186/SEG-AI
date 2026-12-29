@@ -150,6 +150,30 @@ class CapySession extends ChangeNotifier {
   Timer? _reportTimer;
 
   bool get examMission => mission.id == 'speaking' || mission.id == 'ielts';
+
+  /// Đồng hồ đếm ngược trên màn hình cho phần thi có giới hạn thời gian
+  /// (AI gọi self.exam.start_timer).
+  Countdown? countdown;
+  Timer? _countdownTimer;
+
+  void _startCountdown(String label, int seconds) {
+    _countdownTimer?.cancel();
+    final c = Countdown(label: label, totalSeconds: seconds);
+    countdown = c;
+    notifyListeners();
+    _countdownTimer = Timer(Duration(seconds: seconds + 4), () {
+      if (identical(countdown, c)) {
+        countdown = null;
+        notifyListeners();
+      }
+    });
+  }
+
+  void stopCountdown() {
+    _countdownTimer?.cancel();
+    countdown = null;
+    notifyListeners();
+  }
   String? get musicTitle => music.nowPlaying?.title;
 
   // ================= Khởi động & kích hoạt =================
@@ -498,6 +522,8 @@ class CapySession extends ChangeNotifier {
     _cueTimer?.cancel();
     cueCard = null;
     _cueListening = false;
+    _countdownTimer?.cancel();
+    countdown = null;
     _ttsGeneration++;
     await _audio.stopMic();
     await _audio.stopPlayback();
@@ -679,9 +705,30 @@ class CapySession extends ChangeNotifier {
     },
   ];
 
+  static const _timerTool = {
+    'name': 'self.exam.start_timer',
+    'description':
+        'Show a countdown clock on the screen. Call it EVERY time you give the '
+            'student a time limit, e.g. a 2-minute discussion in KET Part 2 or '
+            'PET Part 3, or the whole of IELTS Part 3. Not needed for '
+            'self.exam.show_cue_card, which has its own clock.',
+    'inputSchema': {
+      'type': 'object',
+      'properties': {
+        'seconds': {'type': 'integer', 'description': 'Length in seconds'},
+        'label': {
+          'type': 'string',
+          'description': 'Short label, e.g. "PET Part 3 discussion"',
+        },
+      },
+      'required': ['seconds'],
+    },
+  };
+
   List<Map<String, dynamic>> get _activeTools => [
         if (music.configured) ..._musicTools,
         if (examMission) ..._examTools,
+        if (examMission) _timerTool,
       ];
 
   Future<void> _onMcp(Map<String, dynamic> req) async {
@@ -741,6 +788,18 @@ class CapySession extends ChangeNotifier {
       return;
     }
     switch (name) {
+      case 'self.exam.start_timer':
+        final n = args['seconds'] is num
+            ? (args['seconds'] as num).toInt()
+            : int.tryParse('${args['seconds'] ?? ''}') ?? 0;
+        if (n <= 0) {
+          reply(text('seconds must be a positive number', error: true));
+          return;
+        }
+        _startCountdown(
+            (args['label'] ?? 'Time').toString().trim(), n.clamp(5, 1800).toInt());
+        reply(text('The countdown is on the screen.'));
+        return;
       case 'self.exam.show_cue_card':
         final topic = (args['topic'] ?? '').toString().trim();
         final points = (args['points'] is List)
@@ -765,6 +824,13 @@ class CapySession extends ChangeNotifier {
           talkSeconds: secs(args['talk_seconds'], 120, 30, 180),
         );
         notifyListeners();
+        // Công cụ được gọi sau khi AI đã nói xong (app đang nghe): bắt đầu
+        // đếm giờ chuẩn bị ngay, không chờ lượt nói tiếp.
+        if (state == CapyState.listening || state == CapyState.idle) {
+          _listenTimer?.cancel();
+          await _audio.stopMic();
+          unawaited(_startCuePrep());
+        }
         reply(text('The card is now on the screen. Read the topic and points '
             'aloud, then say the student has one minute to prepare. The app '
             'will count down, record the student talk and send it to you. Then '
@@ -870,6 +936,17 @@ class CapySession extends ChangeNotifier {
     await _startCueListening();
   }
 
+  /// Học viên bấm "Bắt đầu chuẩn bị" (nếu AI đọc đề lâu hoặc bị kẹt).
+  Future<void> startCuePrepNow() async {
+    final c = cueCard;
+    if (c == null || c.phase != CuePhase.reading) return;
+    _ttsGeneration++;
+    await _audio.stopPlayback();
+    _listenTimer?.cancel();
+    await _audio.stopMic();
+    await _startCuePrep();
+  }
+
   /// Hết giờ chuẩn bị, hoặc học viên bấm "Bắt đầu nói".
   Future<void> startCueTalk() async {
     final c = cueCard;
@@ -963,6 +1040,9 @@ class CapySession extends ChangeNotifier {
         _replyOpen = false;
         _listenTimer?.cancel();
         _audio.stopMic();
+        // AI nói thêm trong lúc thẻ đề đang chạy: micro tắt, sau khi nói xong
+        // phải bật lại chế độ nghe manual (xem _afterSpeech).
+        _cueListening = false;
         capyText = '';
         _set(CapyState.speaking, CapyFace.noiMo);
         break;
@@ -1004,8 +1084,19 @@ class CapySession extends ChangeNotifier {
       await _startPendingMusic();
       return;
     }
-    if (cueCard != null && cueCard!.phase == CuePhase.reading && _ws != null) {
-      unawaited(_startCuePrep());
+    final cue = cueCard;
+    if (cue != null && _ws != null) {
+      if (cue.phase == CuePhase.reading) {
+        unawaited(_startCuePrep());
+      } else {
+        // AI đọc đề thành nhiều đoạn: đồng hồ vẫn chạy, chỉ bật lại micro.
+        await _startCueListening();
+        if (cue.phase == CuePhase.talk) {
+          _set(CapyState.listening, CapyFace.binhThuong);
+        } else {
+          _set(CapyState.thinking, CapyFace.suyNghi);
+        }
+      }
       return;
     }
     if (_ws == null) {
@@ -1298,6 +1389,7 @@ class CapySession extends ChangeNotifier {
     _pendingTimer?.cancel();
     _cueTimer?.cancel();
     _reportTimer?.cancel();
+    _countdownTimer?.cancel();
     _micSub?.cancel();
     music.dispose();
     _closeWs();
