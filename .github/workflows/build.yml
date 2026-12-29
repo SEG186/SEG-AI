@@ -66,6 +66,51 @@ jobs:
         with:
           files: build/app/outputs/flutter-apk/SEG-AI.apk
 
+  admin:
+    name: SEG Admin APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.2'
+          channel: stable
+          cache: true
+
+      - name: Tạo khung Android cho app quản trị
+        run: |
+          flutter create --platforms=android --org vn.seg --project-name seg_admin .
+          rm -rf test
+          M=android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.INTERNET' $M || sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <application#' $M
+          sed -i 's/android:label="seg_admin"/android:label="SEG Admin"/' $M
+          cat $M | head -12
+
+      - name: Lấy thư viện
+        run: flutter pub get
+
+      - name: Kiểm tra code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Build APK
+        run: |
+          flutter build apk --release --target-platform android-arm,android-arm64
+          mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/SEG-Admin.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SEG-Admin-android
+          path: admin/build/app/outputs/flutter-apk/SEG-Admin.apk
+
   windows:
     name: Windows
     runs-on: windows-2022

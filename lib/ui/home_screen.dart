@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../models/character.dart';
 import '../models/mission.dart';
@@ -351,6 +352,23 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
+        if (s.activationCode != null) ...[
+          const SizedBox(height: 8),
+          // Quét bằng app SEG Admin (hoặc camera điện thoại) để thêm máy nhanh
+          // trên xiaozhi.me/console/agents.
+          Container(
+            padding: const EdgeInsets.all(6),
+            color: Colors.white,
+            child: QrImageView(
+              data: activationLink(code, s.mission.agentName),
+              version: QrVersions.auto,
+              size: 140,
+            ),
+          ),
+          const Text('Quét bằng app SEG Admin để thêm máy nhanh',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: CapyColors.inkSoft)),
+        ],
       ]),
       sub: 'Gởi tin nhắn nội dung: "Kích Hoạt SEG AI $code" để kích hoạt AI',
     );
@@ -1229,3 +1247,11 @@ class _AnimatedBubble extends StatelessWidget {
     );
   }
 }
+
+/// Đường dẫn trong mã QR kích hoạt: mở console xiaozhi.me, kèm mã máy và tên
+/// agent nên gắn. App SEG Admin đọc 2 tham số seg_code / seg_agent.
+String activationLink(String code, String agent) => Uri.https(
+      'xiaozhi.me',
+      '/console/agents',
+      {'seg_code': code, 'seg_agent': agent},
+    ).toString();

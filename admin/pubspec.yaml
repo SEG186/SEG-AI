@@ -1,0 +1,16 @@
+name: seg_admin
+description: SEG Admin – thêm máy SEG AI vào xiaozhi.me nhanh bằng mã QR.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  webview_flutter: ^4.10.0
+  mobile_scanner: ^6.0.10
+
+flutter:
+  uses-material-design: true
