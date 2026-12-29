@@ -368,7 +368,7 @@ class _HomeScreenState extends State<HomeScreen> {
               size: 140,
             ),
           ),
-          const Text('Quét bằng app SEG Admin để thêm máy nhanh',
+          const Text('Chụp ảnh màn hình, gởi trung tâm kích hoạt',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: CapyColors.inkSoft)),
         ],
