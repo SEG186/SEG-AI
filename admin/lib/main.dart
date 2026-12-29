@@ -6,7 +6,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 /// SEG Admin: mở console xiaozhi.me (đăng nhập một lần), quét mã QR trên màn
-/// hình kích hoạt của SEG AI, rồi tự bấm "Add Device" và điền mã 6 số.
+/// hình kích hoạt của SEG AI, rồi tự gắn máy vào đúng agent có sẵn (设备 → 绑定新设备).
 void main() => runApp(const SegAdminApp());
 
 const _consoleUrl = 'https://xiaozhi.me/console/agents';
@@ -71,9 +71,21 @@ class _ConsolePageState extends State<ConsolePage> {
       // Kênh nhận kết quả điền mã từ trang web (phải thêm trước khi tải trang).
       ..addJavaScriptChannel('SegAdmin', onMessageReceived: (m) {
         if (!mounted) return;
-        setState(() => _status = m.message == 'ok'
-            ? 'Đã điền mã. Chọn agent rồi bấm xác nhận.'
-            : 'Không thấy ô nhập mã. Mã đã copy sẵn: giữ vào ô và chọn Dán.');
+        final msg = m.message;
+        final agent = _last?.agent ?? '';
+        setState(() => _status = switch (msg) {
+              'bound' => '✅ Đã gắn máy vào $agent. Máy SEG AI sẽ tự vào trong vài giây.',
+              'filled' => 'Đã điền mã vào $agent. Bấm 绑定 (Bind) để xác nhận.',
+              'noagent' =>
+                'Không thấy agent "$agent" trên console. Kiểm tra tên agent, hoặc gắn tay (mã đã copy).',
+              'noagentname' =>
+                'Mã QR không có tên agent: mở 设备 của agent cần gắn → 绑定新设备 → dán mã.',
+              'nobind' || 'noinput' =>
+                'Không tìm thấy ô nhập mã. Mã đã copy sẵn: giữ vào ô và chọn Dán.',
+              _ when msg.startsWith('error:') =>
+                'Chưa gắn được: ${msg.substring(6)}',
+              _ => msg,
+            });
       })
       ..loadRequest(Uri.parse(_consoleUrl));
   }
@@ -121,7 +133,7 @@ class _ConsolePageState extends State<ConsolePage> {
   Future<void> _useCode(ScanResult r) async {
     setState(() {
       _last = r;
-      _status = 'Đang mở Add Device…';
+      _status = r.agent.isEmpty ? 'Đang mở…' : 'Đang gắn vào ${r.agent}…';
     });
     await Clipboard.setData(ClipboardData(text: r.code));
     // Về trang Agents nếu đang ở trang khác.
@@ -133,57 +145,80 @@ class _ConsolePageState extends State<ConsolePage> {
     await _fill(r.code);
   }
 
-  /// Bấm nút "Add Device" (nếu hộp thoại chưa mở) rồi điền mã vào ô nhập.
+  /// Thêm máy vào agent CÓ SẴN (không dùng nút "Add Device" vì nút đó tạo
+  /// agent mới): tìm thẻ agent theo tên → 设备/Devices → 绑定新设备 → điền mã → 绑定.
   Future<void> _fill(String code) async {
-    final js = '''
-(function(code){
-  function vis(e){return !!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);}
-  function dialog(){
-    var ds=[].slice.call(document.querySelectorAll('[role=dialog],.el-dialog,.ant-modal,.modal,.n-modal,.arco-modal,[class*=dialog],[class*=Dialog],[class*=modal],[class*=Modal]')).filter(vis);
-    return ds.length?ds[ds.length-1]:null;
+    final agent = _last?.agent ?? '';
+    final js = """
+(async function(code, agent){
+  var sleep=function(ms){return new Promise(function(r){setTimeout(r,ms);});};
+  var vis=function(e){return !!(e.offsetWidth||e.offsetHeight||e.getClientRects().length);};
+  var txt=function(e){return (e.innerText||'').trim();};
+  var norm=function(s){return (s||'').replace(/\\s+/g,'').toLowerCase();};
+  var report=function(m){ if(window.SegAdmin) SegAdmin.postMessage(m); };
+  async function waitFor(fn, ms){
+    var t=Date.now();
+    while(Date.now()-t<(ms||8000)){ var v=fn(); if(v) return v; await sleep(150); }
+    return null;
   }
-  function inputsIn(root){
-    return [].slice.call((root||document).querySelectorAll('input')).filter(function(i){
-      return vis(i)&&!i.disabled&&!i.readOnly&&['text','tel','number','search',''].indexOf(i.type)>=0;
+  function dialogs(){ return [].slice.call(document.querySelectorAll('[role=dialog]')).filter(vis); }
+  function dlgButtons(){
+    var ds=dialogs(); if(!ds.length) return [];
+    return [].slice.call(ds[ds.length-1].querySelectorAll('button')).filter(vis);
+  }
+  // Đóng hộp thoại đang mở (nếu có).
+  for(var k=0;k<3 && dialogs().length;k++){
+    var c=dlgButtons().filter(function(b){return /^(关闭|close|返回|back)\$/i.test(txt(b));})[0];
+    if(!c) break; c.click(); await sleep(400);
+  }
+  if(!agent){ report('noagentname'); return; }
+  // 1. Tìm thẻ agent theo tên và bấm "设备 (n)" / "Devices (n)".
+  var devBtn=await waitFor(function(){
+    var bs=[].slice.call(document.querySelectorAll('button')).filter(function(b){
+      return vis(b)&&/^(设备|devices?)\\s*\\(\\d+\\)\$/i.test(txt(b));
     });
-  }
-  function setVal(el,v){
-    var setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
-    el.focus(); setter.call(el,v);
-    el.dispatchEvent(new Event('input',{bubbles:true}));
-    el.dispatchEvent(new Event('change',{bubbles:true}));
-  }
-  function fill(){
-    var d=dialog();
-    if(!d) return false;
-    var ins=inputsIn(d);
-    if(!ins.length) return false;
-    var boxes=ins.filter(function(i){return i.maxLength==1;});
-    if(boxes.length>=6){
-      for(var k=0;k<6;k++) setVal(boxes[k],code[k]);
-      return true;
+    for(var i=0;i<bs.length;i++){
+      var c=bs[i];
+      while(c && c.querySelectorAll('button').length<4) c=c.parentElement;
+      if(c && c.innerText.split('\\n').some(function(l){return norm(l)===norm(agent);})) return bs[i];
     }
-    var el=ins.filter(function(i){
-      return /code|码|device|设备|验证|activation/i.test((i.placeholder||'')+' '+(i.name||'')+' '+(i.id||''));
-    })[0]||ins.filter(function(i){return !i.value;})[0]||ins[0];
-    setVal(el,code);
-    return true;
+    return null;
+  }, 10000);
+  if(!devBtn){ report('noagent'); return; }
+  devBtn.click();
+  // 2. Bấm "绑定新设备" / "Bind new device".
+  var bindNew=await waitFor(function(){
+    return dlgButtons().filter(function(b){return /绑定新设备|新设备|new device/i.test(txt(b));})[0];
+  });
+  if(!bindNew){ report('nobind'); return; }
+  bindNew.click();
+  // 3. Điền mã 6 số.
+  var input=await waitFor(function(){
+    var ds=dialogs(); if(!ds.length) return null;
+    var d=ds[ds.length-1];
+    return d.querySelector('input[maxlength="6"]')||d.querySelector('input');
+  });
+  if(!input){ report('noinput'); return; }
+  var setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+  input.focus(); setter.call(input, code);
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  input.dispatchEvent(new Event('change',{bubbles:true}));
+  await sleep(500);
+  // 4. Bấm "绑定" / "Bind".
+  var ok=dlgButtons().filter(function(b){return /^(绑定|bind)\$/i.test(txt(b));})[0];
+  if(!ok||ok.disabled){ report('filled'); return; }
+  ok.click();
+  await sleep(1800);
+  var ds=dialogs();
+  var last=ds.length?ds[ds.length-1]:null;
+  if(last && /绑定设备到|bind device to/i.test(last.innerText)){
+    var lines=last.innerText.split('\\n').filter(function(l){return l.trim();});
+    report('error:'+lines.slice(0,6).join(' | ').slice(0,160));
+  } else {
+    report('bound');
   }
-  if(!dialog()||!inputsIn(dialog()).length){
-    var btn=[].slice.call(document.querySelectorAll('button,a,[role=button]')).filter(function(b){
-      return vis(b)&&/add device|添加设备|thêm thiết bị/i.test(b.innerText||'');
-    })[0];
-    if(btn) btn.click();
-  }
-  var tries=0;
-  (function loop(){
-    if(fill()){ window.SegAdmin&&SegAdmin.postMessage('ok'); return; }
-    if(++tries>25){ window.SegAdmin&&SegAdmin.postMessage('noinput'); return; }
-    setTimeout(loop,200);
-  })();
-  return 'started';
-})(${jsonEncode(code)});
-''';
+})(${jsonEncode(code)}, ${jsonEncode(agent)});
+""";
     try {
       await _web.runJavaScript(js);
     } catch (e) {
