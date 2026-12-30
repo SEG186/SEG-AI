@@ -11,6 +11,9 @@ class CueCard {
   /// Thời điểm kết thúc giai đoạn hiện tại (chuẩn bị / nói).
   DateTime? endsAt;
 
+  /// Lúc bắt đầu phần nói (để báo AI học viên đã nói bao lâu).
+  DateTime? talkStartedAt;
+
   CueCard({
     required this.topic,
     required this.points,

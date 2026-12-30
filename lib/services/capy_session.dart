@@ -12,6 +12,7 @@ import '../models/exam_cards.dart';
 import '../models/mission.dart';
 import 'audio_engine.dart';
 import 'device_identity.dart';
+import 'local_asr.dart';
 import 'music_library.dart';
 import 'ota_client.dart';
 import 'sfx.dart';
@@ -219,6 +220,10 @@ class CapySession extends ChangeNotifier {
   // ================= Gọi bằng giọng nói =================
 
   void _onPcmFrame(Int16List pcm) {
+    if (_cueRecording) {
+      _asr.feed(pcm);
+      return;
+    }
     if (parrot) {
       _parrotFeed(pcm);
       return;
@@ -523,7 +528,10 @@ class CapySession extends ChangeNotifier {
     _oopsTimer?.cancel();
     _cueTimer?.cancel();
     cueCard = null;
-    _cueListening = false;
+    if (_cueRecording) {
+      _cueRecording = false;
+      _asr.finish();
+    }
     _countdownTimer?.cancel();
     countdown = null;
     _ttsGeneration++;
@@ -907,23 +915,14 @@ class CapySession extends ChangeNotifier {
 
   // ---------------- Thẻ đề: chuẩn bị → nói → gửi bài ----------------
 
-  bool _cueListening = false;
+  // Bài nói dài được chép thành chữ ngay trên máy (LocalAsr), không gửi tiếng
+  // lên server: server xiaozhi.me hay cắt/ngắt khi một lượt nghe dài 1–2 phút,
+  // làm mất cả phiên thi. Hết giờ, app gửi cả bài (kèm thẻ đề) cho AI một lần.
+  final LocalAsr _asr = LocalAsr();
+  bool _cueRecording = false;
 
-  /// Bắt đầu nghe ở chế độ "manual" và gửi tiếng liên tục: giữ kết nối sống
-  /// (server tự ngắt nếu im quá lâu) và không bị cắt khi học viên ngừng nghĩ.
-  Future<void> _startCueListening() async {
-    if (_cueListening || _ws == null) return;
-    _cueListening = true;
-    _sendJson({
-      'session_id': _sessionId,
-      'type': 'listen',
-      'state': 'start',
-      'mode': 'manual',
-    });
-    await _audio.startMic();
-    _audio.sendToServer = true;
-    _listenTimer?.cancel();
-  }
+  /// Chữ đang nghe được trong phần nói của thẻ đề (hiện trên màn hình).
+  String get cueTranscript => _asr.text;
 
   Future<void> _startCuePrep() async {
     final c = cueCard;
@@ -935,38 +934,9 @@ class CapySession extends ChangeNotifier {
     _set(CapyState.thinking, CapyFace.suyNghi);
     _cueTimer?.cancel();
     _cueTimer = Timer(Duration(seconds: c.prepSeconds), startCueTalk);
-    // Không gửi tiếng lúc chuẩn bị: server xiaozhi.me thấy im lặng quá lâu sẽ
-    // tự ngắt. Nếu đang nghe dở (AI gọi thẻ đề sau khi nói xong) thì tắt mic.
     _listenTimer?.cancel();
-    if (_cueListening) {
-      _cueListening = false;
-      _sendJson({'session_id': _sessionId, 'type': 'abort'});
-    }
     await _audio.stopMic();
-  }
-
-  /// Server ngắt kết nối trong lúc thẻ đề đang chạy: kết nối lại, không thoát.
-  bool _cueReconnecting = false;
-  Future<bool> _reconnectForCue() async {
-    if (_ws != null) return true;
-    if (_cueReconnecting) return false;
-    _cueReconnecting = true;
-    try {
-      for (var i = 0; i < 3 && cueCard != null; i++) {
-        if (await _connect()) {
-          debugPrint('Thẻ đề: đã kết nối lại');
-          if (cueCard?.phase == CuePhase.talk) {
-            await _startCueListening();
-            _set(CapyState.listening, CapyFace.binhThuong);
-          }
-          return true;
-        }
-        await Future.delayed(const Duration(seconds: 2));
-      }
-      return false;
-    } finally {
-      _cueReconnecting = false;
-    }
+    unawaited(_asr.load());
   }
 
   /// Học viên bấm "Bắt đầu chuẩn bị" (nếu AI đọc đề lâu hoặc bị kẹt).
@@ -987,37 +957,68 @@ class CapySession extends ChangeNotifier {
     _cueTimer?.cancel();
     c.phase = CuePhase.talk;
     c.endsAt = DateTime.now().add(Duration(seconds: c.talkSeconds));
+    c.talkStartedAt = DateTime.now();
     childText = '';
     capyText = '';
-    if (_ws == null && !await _reconnectForCue()) {
-      cueCard = null;
-      await endConversation();
-      return;
-    }
-    await _startCueListening();
+    await _asr.load();
+    _asr.start();
+    _cueRecording = true;
+    _listenTimer?.cancel();
+    await _audio.startMic(); // tiếng chỉ vào LocalAsr (sendToServer = false)
+    _audio.sendToServer = false;
     _set(CapyState.listening, CapyFace.binhThuong);
     _cueTimer = Timer(Duration(seconds: c.talkSeconds), finishCueTalk);
   }
 
-  /// Hết giờ nói, hoặc học viên bấm "Xong".
+  /// Hết giờ nói, hoặc học viên bấm "Xong": gửi cả bài cho AI.
   Future<void> finishCueTalk() async {
     final c = cueCard;
     if (c == null) return;
     _cueTimer?.cancel();
-    cueCard = null;
-    if (!_cueListening) {
+    if (!_cueRecording) {
+      cueCard = null;
       notifyListeners();
       return;
     }
-    _cueListening = false;
+    _cueRecording = false;
     await _audio.stopMic();
-    _sendJson({'session_id': _sessionId, 'type': 'listen', 'state': 'stop'});
+    final transcript = _asr.finish();
+    cueCard = null;
+    final secs = c.talkStartedAt == null
+        ? 0
+        : DateTime.now().difference(c.talkStartedAt!).inSeconds;
+    final dur = '${secs ~/ 60} min ${secs % 60} s';
+    final points = c.points.isEmpty ? '' : ' (${c.points.join('; ')})';
+    final msg = transcript.isEmpty
+        ? '[Long turn finished. Task card: "${c.topic}"$points. The student '
+            'spoke for $dur but nothing clear was recorded. Continue the test as '
+            'the examiner.]'
+        : '[Long turn finished. Task card: "${c.topic}"$points. The student spoke '
+            'for $dur. Automatic transcript (no punctuation, may contain '
+            'recognition errors): "$transcript". Continue the test as the '
+            'examiner: briefly react, ask one rounding-off question, then go on '
+            'with the next part.]';
+    childText = transcript.isEmpty ? '(không nghe rõ)' : transcript;
+    _addMsg(true, childText);
     _set(CapyState.thinking, CapyFace.suyNghi);
+    // Kết nối có thể đã bị server ngắt trong 3 phút qua: nối lại nếu cần.
+    if (_ws == null && !await _connect()) {
+      errorText = 'Mất kết nối, không gửi được bài nói';
+      await endConversation();
+      return;
+    }
+    _replyOpen = false;
+    _sendJson({
+      'session_id': _sessionId,
+      'type': 'listen',
+      'state': 'detect',
+      'text': msg,
+    });
   }
 
   /// Bỏ thẻ đề (bấm Huỷ).
   Future<void> cancelCue() async {
-    if (_cueListening) {
+    if (_cueRecording) {
       await finishCueTalk();
       return;
     }
@@ -1078,9 +1079,6 @@ class CapySession extends ChangeNotifier {
         _replyOpen = false;
         _listenTimer?.cancel();
         _audio.stopMic();
-        // AI nói thêm trong lúc thẻ đề đang chạy: micro tắt, sau khi nói xong
-        // phải bật lại chế độ nghe manual (xem _afterSpeech).
-        _cueListening = false;
         capyText = '';
         _set(CapyState.speaking, CapyFace.noiMo);
         break;
@@ -1123,17 +1121,16 @@ class CapySession extends ChangeNotifier {
       return;
     }
     final cue = cueCard;
-    if (cue != null && _ws != null) {
+    if (cue != null) {
       if (cue.phase == CuePhase.reading) {
         unawaited(_startCuePrep());
+      } else if (cue.phase == CuePhase.talk) {
+        // AI lỡ nói chen trong lúc học viên nói: bật lại mic cho LocalAsr.
+        await _audio.startMic();
+        _audio.sendToServer = false;
+        _set(CapyState.listening, CapyFace.binhThuong);
       } else {
-        // AI đọc đề thành nhiều đoạn: đồng hồ vẫn chạy, chỉ bật lại micro.
-        await _startCueListening();
-        if (cue.phase == CuePhase.talk) {
-          _set(CapyState.listening, CapyFace.binhThuong);
-        } else {
-          _set(CapyState.thinking, CapyFace.suyNghi);
-        }
+        _set(CapyState.thinking, CapyFace.suyNghi);
       }
       return;
     }
@@ -1157,14 +1154,8 @@ class CapySession extends ChangeNotifier {
     }
     if (_closingOnPurpose || _disposed) return;
     if (cueCard != null) {
-      // Đang làm thẻ đề: giữ màn hình, đồng hồ; kết nối lại ngay.
-      _cueListening = false;
-      unawaited(_reconnectForCue().then((ok) {
-        if (!ok && cueCard != null) {
-          cueCard = null;
-          endConversation();
-        }
-      }));
+      // Đang làm thẻ đề: giữ màn hình, đồng hồ, tiếp tục ghi. Kết nối lại khi
+      // nộp bài (finishCueTalk).
       return;
     }
     if (wasTalking) {
@@ -1439,6 +1430,7 @@ class CapySession extends ChangeNotifier {
     _cueTimer?.cancel();
     _reportTimer?.cancel();
     _countdownTimer?.cancel();
+    _asr.dispose();
     _micSub?.cancel();
     music.dispose();
     _closeWs();

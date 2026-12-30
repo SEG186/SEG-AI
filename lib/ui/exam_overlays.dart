@@ -140,6 +140,23 @@ class _CueCardOverlayState extends State<CueCardOverlay> {
             if (c.phase == CuePhase.talk) ...[
               const SizedBox(height: 8),
               _MicBar(level: s.micLevel),
+              // Chữ chạy theo lời học viên (nhận dạng ngay trên máy).
+              Builder(builder: (_) {
+                final t = s.cueTranscript;
+                final shown = t.length > 160 ? '…${t.substring(t.length - 160)}' : t;
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    shown.isEmpty ? 'Hãy bắt đầu nói…' : shown,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 15,
+                        fontStyle: FontStyle.italic,
+                        color: CapyColors.inkSoft),
+                  ),
+                );
+              }),
             ],
             const SizedBox(height: 12),
             Wrap(

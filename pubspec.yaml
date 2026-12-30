@@ -45,6 +45,7 @@ flutter:
   assets:
     - assets/brand/
     - assets/kws/
+    - assets/asr/
     - assets/characters/capy3d/
     - assets/characters/sunflower/
 
